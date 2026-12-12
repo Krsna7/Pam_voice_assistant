@@ -1,0 +1,18 @@
+services:
+  livekit:
+    image: livekit/livekit-server:v1.8.4
+    container_name: livekit-server
+    command: --config /etc/livekit.yaml
+    restart: unless-stopped
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "60000-60100:60000-60100/udp"
+    volumes:
+      - ./config/livekit.yaml:/etc/livekit.yaml
+    networks:
+      - livekit-network
+
+networks:
+  livekit-network:
+    driver: bridge

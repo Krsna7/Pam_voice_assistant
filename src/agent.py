@@ -1,0 +1,206 @@
+"""
+Unified LiveKit voice agent: one codebase, several speech models.
+
+    MODEL_PROVIDER=openai       -> OpenAI Realtime   (OPENAI_REALTIME_MODEL, e.g. gpt-realtime-2.1)
+    MODEL_PROVIDER=openai-live  -> OpenAI GPT-Live   (GPT_LIVE_MODEL, e.g. gpt-live-1)
+    MODEL_PROVIDER=gemini       -> Gemini Live       (GEMINI_MODEL, e.g. gemini-3.8-live, gemini-4-live)
+    MODEL_PROVIDER=nova         -> Amazon Nova Sonic (NOVA_VERSION=2 or 2.5)
+
+Run:  python src/agent.py start     (or `dev` / `console`)
+
+Call flow: wait for the caller, check their caller ID in code, then start the model with the result
+and have it say the Row 1 line. call_control.CallController handles silence, the call-length limit
+and model failures.
+"""
+import logging
+import os
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from livekit import agents, rtc
+from livekit.agents import Agent, AgentSession, JobContext, room_io
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import tools  # noqa: E402
+from call_control import CallController, silence_timeout  # noqa: E402
+from prompt import build_instructions, opening_instructions  # noqa: E402
+from tools import ALL_TOOLS, CallState  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+for env_file in (".env", ".env.local"):
+    load_dotenv(ROOT / env_file)
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("phone-assistant")
+
+
+def _flag(name: str, default: str = "true") -> bool:
+    return os.getenv(name, default).strip().lower() in {"1", "true", "yes", "on"}
+
+
+PROVIDERS = ("openai", "openai-live", "gemini", "nova")
+
+
+def provider() -> str:
+    value = os.getenv("MODEL_PROVIDER", "openai").strip().lower()
+    if value not in PROVIDERS:
+        raise RuntimeError(f"MODEL_PROVIDER must be one of {PROVIDERS}, got {value!r}")
+    return value
+
+
+def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
+    # LiveKit marks the caller "away" after this many quiet seconds; CallController reacts to it.
+    common = {"user_away_timeout": silence_timeout()}
+    if userdata is not None:
+        common["userdata"] = userdata
+
+    if name == "openai":  # OpenAI Realtime, e.g. gpt-realtime-2.1
+        from livekit.plugins import openai
+
+        key = os.getenv("OPENAI_API_KEY")
+        if not key:
+            raise RuntimeError("OPENAI_API_KEY is not set")
+        return AgentSession(
+            **common,
+            llm=openai.realtime.RealtimeModel(
+                model=os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1"),
+                voice=os.getenv("OPENAI_VOICE", "alloy"),
+                modalities=["audio"],
+                api_key=key,
+            ),
+        )
+
+    if name == "openai-live":  # OpenAI GPT-Live full-duplex, e.g. gpt-live-1
+        from livekit.plugins import openai
+
+        key = os.getenv("OPENAI_API_KEY")
+        if not key:
+            raise RuntimeError("OPENAI_API_KEY is not set")
+        return AgentSession(
+            **common,
+            llm=openai.realtime.GPTLiveModel(
+                model=os.getenv("GPT_LIVE_MODEL", "gpt-live-1"),
+                voice=os.getenv("GPT_LIVE_VOICE", "marin"),
+                api_key=key,
+            ),
+        )
+
+    if name == "gemini":  # Gemini Live, e.g. gemini-3.8-live / gemini-4-live
+        from livekit.plugins import google
+
+        return AgentSession(
+            **common,
+            llm=google.realtime.RealtimeModel(
+                model=os.getenv("GEMINI_MODEL", "gemini-3.8-live"),
+                voice=os.getenv("GEMINI_VOICE", "Puck"),
+                api_key=os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or None,
+            ),
+        )
+
+    # Amazon Nova Sonic via Bedrock
+    from livekit.plugins import aws
+
+    if not (os.getenv("AWS_ACCESS_KEY_ID") and os.getenv("AWS_SECRET_ACCESS_KEY")):
+        logger.warning("AWS keys not in env; relying on the default AWS credential chain")
+    factory = {
+        "2": aws.realtime.RealtimeModel.with_nova_sonic_2,
+        "2.5": aws.realtime.RealtimeModel.with_nova_sonic_2_5,
+    }.get(os.getenv("NOVA_VERSION", "2.5").strip())
+    if factory is None:
+        raise RuntimeError("NOVA_VERSION must be '2' or '2.5'")
+    return AgentSession(
+        **common,
+        llm=factory(
+            voice=os.getenv("NOVA_VOICE_ID", "tiffany"),
+            turn_detection=os.getenv("NOVA_TURN_DETECTION", "MEDIUM").upper(),
+            generate_reply_timeout=float(os.getenv("NOVA_GENERATE_REPLY_TIMEOUT", "20")),
+        ),
+    )
+
+
+def build_room_options(name: str, participant_identity: str | None = None) -> room_io.RoomOptions:
+    audio_in = None
+    if _flag("NOISE_CANCELLATION"):
+        try:
+            from livekit.plugins import noise_cancellation
+
+            audio_in = room_io.AudioInputOptions(noise_cancellation=noise_cancellation.BVC())
+        except Exception as exc:
+            logger.warning("noise cancellation unavailable: %s", exc)
+    if audio_in is None:
+        audio_in = room_io.AudioInputOptions()
+
+    kwargs = {}
+    if name == "openai":
+        kwargs["audio_output"] = room_io.AudioOutputOptions(sample_rate=8000, num_channels=1)
+    if _flag("SIP_ONLY"):
+        kwargs["participant_kinds"] = [rtc.ParticipantKind.PARTICIPANT_KIND_SIP]
+    if participant_identity:
+        # talk to the participant whose caller ID was checked
+        kwargs["participant_identity"] = participant_identity
+
+    return room_io.RoomOptions(
+        audio_input=audio_in,
+        text_output=False,
+        close_on_disconnect=True,
+        **kwargs,
+    )
+
+
+class CallRoutingAgent(Agent):
+    def __init__(self, verified: bool = False) -> None:
+        super().__init__(instructions=build_instructions(verified), tools=list(ALL_TOOLS))
+
+
+async def entrypoint(ctx: JobContext) -> None:
+    room = getattr(ctx.room, "name", "<unknown>")
+    model = provider()
+    state = CallState(provider=model, room=room)
+    logger.info("[entrypoint] room=%s provider=%s", room, model)
+
+    kinds = [rtc.ParticipantKind.PARTICIPANT_KIND_SIP] if _flag("SIP_ONLY") else None
+    caller = await (ctx.wait_for_participant(kind=kinds) if kinds else ctx.wait_for_participant())
+    # Verification runs in code, before the model can say anything.
+    state.caller_id_present, state.verified = await tools.verify_caller_id(caller)
+    if state.verified:
+        state.verified_by = "caller_id"
+    logger.info(
+        "[entrypoint] caller_id_present=%s verified=%s", state.caller_id_present, state.verified
+    )
+
+    controller = CallController(None, ctx, state)
+    ctx.add_shutdown_callback(controller.finish)
+    try:
+        session = build_session(model, userdata=state)
+        controller.session = session
+        controller.attach()
+        await session.start(
+            room=ctx.room,
+            agent=CallRoutingAgent(verified=state.verified),
+            room_options=build_room_options(model, participant_identity=caller.identity),
+        )
+        controller.start()
+        session.generate_reply(instructions=opening_instructions(state.verified), tool_choice="none")
+    except Exception:
+        logger.exception("[entrypoint] could not start the speech session room=%s", room)
+        # Nobody can talk to the caller: hand them to a person instead of leaving dead air.
+        await controller.fallback("model_start_failed")
+
+
+if __name__ == "__main__":
+    provider()  # fail fast on a bad MODEL_PROVIDER
+    tools.check_registry_source()
+    agents.cli.run_app(
+        agents.WorkerOptions(
+            entrypoint_fnc=entrypoint,
+            # one agent name per provider so dispatch rules can A/B different phone numbers
+            agent_name=os.getenv("AGENT_NAME") or f"call-routing-{provider()}",
+            port=int(os.getenv("LIVEKIT_AGENT_PORT", "8082")),
+        )
+    )

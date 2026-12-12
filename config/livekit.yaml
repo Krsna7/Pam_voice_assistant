@@ -1,0 +1,21 @@
+port: 7880
+
+rtc:
+  port_range_start: 60000
+  port_range_end: 60100
+  use_external_ip: false
+  # Pin to host LAN IP so browser can reach RTC candidates from Dockerized server.
+  # Update this value if your Wi-Fi/IP changes.
+  node_ip: 192.168.29.72
+  tcp_port: 7881
+
+keys:
+  devkey: devsecret
+
+room:
+  auto_create: true
+  empty_timeout: 300
+  max_participants: 10
+
+logging:
+  level: info

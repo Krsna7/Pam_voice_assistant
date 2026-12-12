@@ -1,0 +1,57 @@
+# ---- Secrets and local config (never commit) ----
+.env
+.env.*
+!env.example
+*.pem
+*.key
+*.p12
+secrets/
+credentials*.json
+service-account*.json
+*.secrets
+
+# ---- Real customer / caller data ----
+# Keep the real registered-numbers list local; copy data/registered_numbers.sample.csv to start.
+data/registered_numbers.csv
+data/cases.jsonl
+data/*.jsonl
+*.csv.bak
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- Virtual environments ----
+.venv/
+venv/
+venv*/
+env/
+
+# ---- Logs, recordings, call artifacts ----
+*.log
+logs/
+recordings/
+transcripts/
+*.wav
+*.mp3
+
+# ---- Editors and OS ----
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ---- Misc ----
+backend-src.zip
+*.zip
+.claude/

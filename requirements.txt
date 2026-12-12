@@ -1,0 +1,11 @@
+# Core
+livekit-agents>=1.9.2
+livekit-plugins-noise-cancellation~=0.2
+python-dotenv>=1.0.1
+
+# Amazon Nova Sonic 2 (Bedrock realtime). The [realtime] extra brings a compatible
+# aws-sdk-bedrock-runtime; pinning it separately (<0.4.0) made this file uninstallable.
+livekit-plugins-aws[realtime]>=1.9.2
+livekit-plugins-openai>=1.9.2
+livekit-plugins-google>=1.9.2
+boto3>=1.35.0
