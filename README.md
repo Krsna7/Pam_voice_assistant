@@ -1,94 +1,217 @@
-# Unified LiveKit Voice Agent (OpenAI Realtime / GPT-Live, Gemini Live, Amazon Nova Sonic)
+# Pam Voice Assistant
 
-One codebase for the "My Premium Tech Pro" / Frontier call-routing IVR. Pick the speech model with `MODEL_PROVIDER`; model versions are plain env vars, so any slug your plugin version accepts works.
+A phone voice agent for call-routing IVR, built on [LiveKit Agents](https://docs.livekit.io/agents/). It answers inbound SIP calls, checks the caller against a registered-number list, and routes them to **PTS**, **TSO** or **Billing**. One codebase runs on four speech models, so you can compare them on the same script and tools.
 
-| `MODEL_PROVIDER` | Model (set via) | Needs |
-|---|---|---|
-| `openai` | OpenAI Realtime, default `gpt-realtime-2.1` (`OPENAI_REALTIME_MODEL`) | `OPENAI_API_KEY` |
-| `openai-live` | OpenAI GPT-Live full-duplex, default `gpt-live-1` (`GPT_LIVE_MODEL`) | `OPENAI_API_KEY` |
-| `gemini` | Gemini Live: `gemini-3.8-live`, `gemini-4-live` (`GEMINI_MODEL`) | `GOOGLE_API_KEY` |
-| `nova` | Amazon Nova Sonic 2 or 2.5 (`NOVA_VERSION`) | AWS credentials with Bedrock access (us-east-1) |
+| `MODEL_PROVIDER` | Model | Default (env var) | Credentials |
+|---|---|---|---|
+| `openai` | OpenAI Realtime | `gpt-realtime-2.1` (`OPENAI_REALTIME_MODEL`) | `OPENAI_API_KEY` |
+| `openai-live` | OpenAI GPT-Live (full duplex) | `gpt-live-1` (`GPT_LIVE_MODEL`) | `OPENAI_API_KEY` |
+| `gemini` | Gemini Live | `gemini-3.8-live` or `gemini-4-live` (`GEMINI_MODEL`) | `GOOGLE_API_KEY` |
+| `nova` | Amazon Nova Sonic 2 / 2.5 | `2.5` (`NOVA_VERSION`) | AWS credentials with Bedrock access (us-east-1) |
 
-## Layout
-- `src/agent.py` – worker; checks the caller ID, then starts the session for the chosen model
-- `src/prompt.py` – shared IVR script (verify caller, route to PTS / TSO / billing)
-- `src/tools.py` – shared tools: caller verification (CSV or backend API) and SIP transfers
-- `src/call_control.py` – silence handling, call-length limit, model-failure fallback, per-call summary log
-- `src/generate_token.py`, `test_client.html` – browser testing
-- `data/registered_numbers.csv` – registered-number allowlist
-- `backend/` – optional FastAPI customer-lookup/case API (set `API_BASE_URL` to use it)
-- `docker-compose.yml`, `config/` – optional local LiveKit server
-- `requirements.txt` – what we depend on; `requirements.lock` – exact versions the Docker image installs
+> Model names are plain environment variables, so any value your installed plugin accepts will work. Confirm the defaults against each provider's current documentation before relying on them.
 
-## Setup
-```powershell
-py -3.12 -m venv venv312
-.\venv312\Scripts\Activate.ps1
+## Contents
+- [Features](#features)
+- [How a call works](#how-a-call-works)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Phone numbers (Twilio / Telnyx)](#phone-numbers-twilio--telnyx)
+- [Browser testing](#browser-testing)
+- [A/B testing the models](#ab-testing-the-models)
+- [Backend API (optional)](#backend-api-optional)
+- [Deployment](#deployment)
+- [Testing](#testing)
+- [Project layout](#project-layout)
+- [Documentation](#documentation)
+- [Security and privacy](#security-and-privacy)
+
+## Features
+- **Caller-ID verification in code.** The worker checks `sip.phoneNumber` against the backend or a CSV before the model says a word. Only US and Canada numbers are accepted.
+- **Rules the model cannot skip.** Unverified callers get two tries to say their number, and transfers are refused until the caller is verified or has used both tries.
+- **SIP transfers** to PTS, TSO or Billing by REFER. The agent waits for the hold message to finish playing first, so the caller hears the fallback number.
+- **Call control independent of the model.** Silence check-ins, a call-length limit, and an automatic transfer to TSO if the speech model fails.
+- **One summary line per call.** Provider, verification, attempts, route, transfer result, end reason, duration, time to first audio, reply latency and token usage. Phone numbers are never logged.
+- **Four speech models** behind one script and one set of tools.
+- **Optional FastAPI backend** for customer lookup and case records.
+- **Offline test suite.** No LiveKit, model or carrier calls.
+
+## How a call works
+```mermaid
+flowchart TD
+    A[Caller dials your number] --> B[Carrier SIP trunk]
+    B --> C[LiveKit SIP]
+    C --> D[LiveKit room + dispatch rule]
+    D --> E[Worker: src/agent.py]
+    E --> F{Caller ID registered?}
+    F -- yes --> G[Model greets: How may I assist?]
+    F -- no --> H[Model asks for the phone number]
+    H --> I{Valid? max 2 tries}
+    I -- yes --> G
+    I -- no --> J[Ask: registered recently?]
+    G --> K[Route by issue]
+    J --> K
+    K --> L[PTS]
+    K --> M[TSO]
+    K --> N[Billing]
+```
+
+1. The worker waits for the caller and checks their caller ID against the backend or CSV.
+2. The model starts already knowing the result and says the opening line.
+3. Unverified callers get two tries; the tool refuses a third.
+4. After `SILENCE_TIMEOUT_SECONDS` (10) of quiet, the agent checks the caller is still there and repeats its question `SILENCE_REPROMPTS` (1) times, then says goodbye and hangs up.
+5. After `MAX_CALL_SECONDS` (600) the caller is told and transferred to TSO. If the transfer fails, the call is ended.
+6. If the speech model fails, at start or mid-call, the caller is transferred to TSO without speech, since the model is gone. If that fails, the call is ended.
+7. When the call ends, one `[call_summary]` JSON log line is written.
+
+The script itself (Rows 1 to 6) is in [src/prompt.py](src/prompt.py).
+
+## Quick start
+
+### Requirements
+- Python 3.12 (Nova Sonic needs 3.12 or newer)
+- A [LiveKit](https://livekit.io) project (Cloud or self-hosted)
+- Credentials for the speech model you choose
+- For phone calls: a Twilio or Telnyx number (see [TELEPHONY.md](TELEPHONY.md))
+
+### Install
+macOS / Linux:
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-copy env.example .env      # then fill it in
-copy data\registered_numbers.sample.csv data\registered_numbers.csv   # the real list is git-ignored
+cp env.example .env
+cp data/registered_numbers.sample.csv data/registered_numbers.csv
 ```
 
-## Run
+Windows (PowerShell):
 ```powershell
-python src\agent.py start          # uses MODEL_PROVIDER from .env
-$env:MODEL_PROVIDER="nova"; python src\agent.py start   # override per run
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy env.example .env
+copy data\registered_numbers.sample.csv data\registered_numbers.csv
 ```
-Phone calls: create a LiveKit dispatch rule whose agent name equals `AGENT_NAME`.
 
-Browser testing:
-1. Start the worker with `SIP_ONLY=false` (otherwise it ignores browser participants).
-2. Run `python src\generate_token.py` with the same `MODEL_PROVIDER` / `AGENT_NAME` as the worker. The token asks
-   LiveKit to dispatch `call-routing-<provider>` into the room; the worker uses an explicit agent name, so it never
-   joins a room on its own. Each run makes a fresh room (`test-xxxxxxxx`), because the dispatch only applies when
-   the token's join creates the room. Optional arguments: `[room] [participant] [agent_name]`.
-3. Serve `test_client.html` (`python -m http.server 5500`), connect, and paste the token.
+Edit `.env` with your LiveKit keys and the credentials for your chosen provider. `data/registered_numbers.csv` is git-ignored so a real customer list is never committed.
 
-In the browser there is no SIP caller, so the caller counts as unverified and transfers return "error"
-(the agent then reads out the direct number). That is expected.
-
-Phone numbers (Twilio or Telnyx): see TELEPHONY.md.
-
-LiveKit Cloud deploy: `lk agent create`, then `lk agent deploy` (Dockerfile included; add secrets via `--secrets-file .env`).
-The agent image does not include `data/`: set `API_BASE_URL` (and `BACKEND_API_KEY`) so it verifies callers against
-the backend. Without either a backend or the CSV, every caller is treated as unregistered (the worker warns at startup).
-After editing `requirements.txt`, regenerate the lock:
-`uv pip compile --universal --python-version 3.12 --annotation-style line requirements.txt -o requirements.lock`.
-
-## What happens on a call
-1. The worker waits for the caller and checks their caller ID (`sip.phoneNumber`) against the backend or CSV, in code,
-   before the model says anything. Only US/Canada numbers are accepted.
-2. The model starts already knowing the result and says the Row 1 line.
-3. Unverified callers get two tries at saying their number; the tool refuses a third. Transfers are refused (tool
-   returns "not_verified") until the caller is verified or has used both tries (the Row 2A path).
-4. Silence: after `SILENCE_TIMEOUT_SECONDS` (10) of quiet, the agent checks the caller is still there and repeats its
-   question, `SILENCE_REPROMPTS` (1) times, then says goodbye and hangs up.
-5. After `MAX_CALL_SECONDS` (600) the caller is told and transferred to TSO (hung up if the transfer fails).
-6. If the speech model fails (at start or mid-call), the caller is transferred to TSO straight away, without
-   speech since the model is gone (hung up if the transfer fails).
-7. When the call ends, one `[call_summary]` JSON log line records provider, verification, attempts, route, transfer
-   result, end reason, duration, time to first audio, reply latency and token usage. It never contains phone numbers.
-   Compare these lines across the four stacks for the A/B test.
-
-## Tests
+### Run
+```bash
+python src/agent.py start                              # uses MODEL_PROVIDER from .env
+MODEL_PROVIDER=nova python src/agent.py start          # override for one run (macOS / Linux)
+```
 ```powershell
+$env:MODEL_PROVIDER="nova"; python src\agent.py start  # Windows
+```
+
+The worker registers under the agent name `call-routing-<provider>` (or `AGENT_NAME` if set). Create a LiveKit dispatch rule with that agent name for phone calls, or run `python scripts/setup_telephony.py` ([TELEPHONY.md](TELEPHONY.md)).
+
+## Configuration
+All settings are environment variables; [env.example](env.example) documents every one. The main groups:
+
+| Group | Variables |
+|---|---|
+| Provider | `MODEL_PROVIDER`, `AGENT_NAME`, `LIVEKIT_AGENT_PORT` |
+| LiveKit | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
+| Models | `OPENAI_API_KEY`, `OPENAI_REALTIME_MODEL`, `GPT_LIVE_MODEL`, `GOOGLE_API_KEY`, `GEMINI_MODEL`, `NOVA_VERSION`, `AWS_*`, voice settings |
+| Audio | `NOISE_CANCELLATION`, `SIP_ONLY` |
+| Verification | `REGISTERED_NUMBERS_FILE`, `REGISTERED_PHONE_NUMBERS`, `API_BASE_URL`, `BACKEND_API_KEY`, `API_TIMEOUT_SECONDS` |
+| Routing | `TRANSFER_TO_PTS`, `TRANSFER_TO_TSO`, `TRANSFER_TO_BILLING` (E.164, `tel:` or `sip:`), `TRANSFER_PLAYOUT_TIMEOUT` |
+| Fallback numbers read to callers | `PTS_DIRECT_NUMBER`, `TSO_DIRECT_NUMBER`, `BILLING_DIRECT_NUMBER` |
+| Call control | `SILENCE_TIMEOUT_SECONDS`, `SILENCE_REPROMPTS`, `MAX_CALL_SECONDS` |
+| Telephony script | `SIP_CARRIER`, `SIP_PHONE_NUMBERS`, `SIP_AUTH_*`, `SIP_ROOM_PREFIX` |
+
+If a transfer target is unset, the tool returns an error and the agent reads out the direct number instead of failing silently.
+
+## Phone numbers (Twilio / Telnyx)
+Calls reach the agent as **carrier SIP trunk → LiveKit SIP → LiveKit room → this worker**. Nothing in the agent changes between carriers. Setup for both is in [TELEPHONY.md](TELEPHONY.md); the LiveKit side is scripted:
+
+```bash
+python scripts/setup_telephony.py          # inbound trunk + one dispatch rule per model
+python scripts/setup_telephony.py --list   # inspect what exists
+```
+
+## Browser testing
+1. Start the worker with `SIP_ONLY=false`, otherwise it ignores browser participants.
+2. Run `python src/generate_token.py` with the same `MODEL_PROVIDER` and `AGENT_NAME` as the worker. Each run creates a fresh room (`test-xxxxxxxx`) and asks LiveKit to dispatch the agent into it. Optional arguments: `[room] [participant] [agent_name]`.
+3. Serve the client with `python -m http.server 5500`, open `test_client.html`, connect, and paste the token.
+
+A browser has no SIP caller, so the caller counts as unverified and transfers return `error`. The agent then reads out the direct number. That is expected.
+
+## A/B testing the models
+Each provider registers as its own agent: `call-routing-openai`, `-openai-live`, `-gemini`, `-nova`. Run one worker per provider on different `LIVEKIT_AGENT_PORT` values, and point a separate dispatch rule or phone number at each. Every stack then gets the same script and tools, and each call writes a comparable `[call_summary]` line.
+
+```bash
+MODEL_PROVIDER=gemini GEMINI_MODEL=gemini-4-live LIVEKIT_AGENT_PORT=8083 python src/agent.py start
+```
+
+Requires `livekit-agents>=1.9.2`.
+
+## Backend API (optional)
+`backend/main.py` is a small FastAPI service. Set `API_BASE_URL` to use it; otherwise the agent reads the local CSV.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Liveness check |
+| `GET /customers/lookup?phone=` | Is this number registered? |
+| `POST /cases` | Append a case record |
+
+The agent and backend share `REGISTERED_NUMBERS_FILE` and `BACKEND_API_KEY`; set the same values on both. Requests use `Authorization: Bearer <BACKEND_API_KEY>`. If the key is unset, the backend accepts unauthenticated requests and logs a warning.
+
+## Deployment
+**LiveKit Cloud:**
+```bash
+lk agent create
+lk agent deploy            # add secrets with --secrets-file .env
+```
+
+The agent image does not include `data/`. Set `API_BASE_URL` (and `BACKEND_API_KEY`) so callers are verified against the backend. Without a backend or the CSV, every caller is treated as unregistered, and the worker warns at startup.
+
+**Docker:** [Dockerfile](Dockerfile) builds the worker from `requirements.lock` and runs it as a non-root user. After editing `requirements.txt`, regenerate the lock:
+```bash
+uv pip compile --universal --python-version 3.12 --annotation-style line requirements.txt -o requirements.lock
+```
+
+**Local LiveKit server (optional):** `docker compose up` uses [config/livekit.yaml](config/livekit.yaml). That file pins `rtc.node_ip` to a LAN address and uses a development key; change both for your machine and never use them in production.
+
+## Testing
+```bash
 pip install pytest
 python -m pytest -q
 ```
-Offline: no real LiveKit, model or carrier calls.
+The suite is offline: it makes no real LiveKit, model or carrier calls. It covers phone-number rules, caller verification, transfers, the backend API, model factories, call control, the prompt, and the worker entrypoint.
 
-## Notes
-- Transfer targets: `TRANSFER_TO_PTS/TSO/BILLING` (E.164 or `tel:`/`sip:`). Unset targets make the tool return "error" and the agent gives the direct number instead of failing silently.
-- Direct numbers read to callers: `PTS_DIRECT_NUMBER`, `TSO_DIRECT_NUMBER`, `BILLING_DIRECT_NUMBER`.
-- Before a transfer, the tool waits for the transfer message to finish playing (at most `TRANSFER_PLAYOUT_TIMEOUT`
-  seconds, default 15), so the caller hears the whole message including the fallback number.
-- Backend: the agent and `backend/main.py` share `REGISTERED_NUMBERS_FILE` and `BACKEND_API_KEY`. Set the same values on
-  both. The old names `API_KEY` (agent) and `REGISTERED_NUMBERS_CSV` (backend) still work.
-- Never commit `.env`; `.gitignore` already excludes it. Rotate any keys from the old projects.
-
-## A/B testing the stacks
-Each provider registers as its own agent (`call-routing-openai`, `-openai-live`, `-gemini`, `-nova`). Run one worker per provider (use different `LIVEKIT_AGENT_PORT`s) and point a separate LiveKit dispatch rule / phone number at each, so every stack gets the same script and tools.
-```powershell
-$env:MODEL_PROVIDER="gemini"; $env:GEMINI_MODEL="gemini-4-live"; $env:LIVEKIT_AGENT_PORT="8083"; python src\agent.py start
+## Project layout
 ```
-Requires `livekit-agents>=1.9.2` (older versions lack GPT-Live, Gemini 3.8/4 and Nova 2.5). Nova needs Python 3.12+.
+src/
+  agent.py          Worker: verifies the caller, then starts the chosen model
+  prompt.py         Shared IVR script (verify, then route to PTS / TSO / Billing)
+  tools.py          Verification and SIP-transfer tools
+  call_control.py   Silence, call-length limit, model-failure fallback, call summary
+  generate_token.py Browser test token
+backend/            Optional FastAPI customer-lookup and case API
+scripts/            LiveKit SIP trunk and dispatch-rule setup
+data/               Sample registered numbers (the real list is git-ignored)
+config/             Local LiveKit server config
+tests/              Offline test suite
+docs/               Feature catalog and open-source landscape notes
+test_client.html    Browser test client
+```
+
+## Documentation
+| File | Contents |
+|---|---|
+| [TELEPHONY.md](TELEPHONY.md) | Twilio and Telnyx trunk setup |
+| [TODO.md](TODO.md) | Roadmap and feature sourcing |
+| [docs/FEATURES.md](docs/FEATURES.md) | Full feature catalog with status |
+| [docs/OPEN_SOURCE_LANDSCAPE.md](docs/OPEN_SOURCE_LANDSCAPE.md) | Notes on comparable open-source voice-agent projects |
+
+## Security and privacy
+- Never commit `.env`; `.gitignore` excludes it. Rotate any key that has been shared.
+- Call summaries never contain phone numbers.
+- Keep the real registered-number list out of version control; use the sample file as a template.
+- Transfers only go to the configured `TRANSFER_TO_*` targets; the model cannot choose a destination.
+- Recording, consent and data-retention rules vary by region. Review them before taking real calls.
+
+## License
+No license file is included yet. Add one before sharing the code for reuse.
