@@ -3,6 +3,8 @@
 Master list of every feature for the business voice assistant, built 2026-12-12 from this codebase and the eight open-source repos in `docs/OPEN_SOURCE_LANDSCAPE.md`.
 Work items and priorities are in `TODO.md`; this file is the product view.
 
+**Scope.** Today the product is a **call-routing IVR**: it verifies the caller and transfers them. Sections 1 to 10 cover that IVR and the product around it. Section 19 adds the business portal and agency console, built in parallel. Sections 11 to 16 describe what a **full voice assistant** adds: resolving requests on its own, handling a real conversation, taking safe actions, handing off with context, and staying accurate. Nothing in sections 11 to 16 exists yet except the partial items marked ◐.
+
 **Status:** ✅ built (seen in the code) · ◐ partial · ❌ not started
 **Source:** *own* = we build it · otherwise the repo whose design to follow (AIReceptionist is AGPL: ideas only)
 **Tier:** **M** must-have for launch · **S** should-have · **C** could-have / later
@@ -165,15 +167,234 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 
 \* Becomes **M** if you serve many businesses. Skip entirely if it is one.
 
+## 11. Self-service resolution (the assistant finishes the request itself)
+
+Today the agent only routes. These are the tasks it would complete without a human. The examples are for a telecom / ISP business; keep only the ones your business needs. Each needs a backend tool and a verified caller.
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 11.1 | Outage and service-status check by account or address | ❌ | own | M |
+| 11.2 | Guided troubleshooting (restart router, check lights, test again) with step tracking | ❌ | Dograh workflows, Bolna graph agent | M |
+| 11.3 | Billing questions: balance, due date, last payment, bill explanation | ❌ | own | M |
+| 11.4 | Take a payment by phone (card or saved method) | ❌ | mod_earshot (masking idea), own | S |
+| 11.5 | Send a payment or confirmation link by SMS | ❌ | own | S |
+| 11.6 | Technician appointment: book, reschedule, cancel | ❌ | AIReceptionist booking | M |
+| 11.7 | Order, ticket and case status lookup | ❌ | own | M |
+| 11.8 | Open a support ticket with captured details | ◐ (`POST /cases` unused) | AIReceptionist intakes | M |
+| 11.9 | Plan and package information, simple upgrades or add-ons | ❌ | own | S |
+| 11.10 | The $10 tech-support offer: explain, consent, enroll (Row 5 today only routes) | ❌ | own | S |
+| 11.11 | Service activation, move or address change | ❌ | own | C |
+| 11.12 | Cancellation and retention flow, with human handoff for save offers | ❌ | own | C |
+| 11.13 | Account changes with confirmation (contact details, preferences) | ❌ | own | S |
+| 11.14 | Answers from a knowledge base with cited source | ❌ | AIReceptionist, Dograh, Bolna | M |
+| 11.15 | Containment tracking: which intents the assistant resolved vs handed off | ❌ | Dograh dispositions | M |
+
+## 12. Dialog intelligence
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 12.1 | Intent detection with confidence, and a "not sure" path | ❌ | Dograh, Bolna | M |
+| 12.2 | Several requests in one call (finish one, then the next) | ❌ | own | S |
+| 12.3 | Slot filling: ask only for what is missing | ❌ | Bolna extraction agent, Dograh variable extraction | M |
+| 12.4 | Capture and read back: numbers, dates, addresses, emails, spelled names | ❌ | AIReceptionist | M |
+| 12.5 | Handling corrections ("no, I said...") and repeats ("say that again", "slower") | ❌ | own | M |
+| 12.6 | Clarifying questions and disambiguation | ❌ | own | S |
+| 12.7 | Memory within the call (what was already asked and answered) | ◐ (model context only) | Bolna history sync | M |
+| 12.8 | Caller memory across calls (last issue, open cases, preferences) | ❌ | Patter dynamic variables, Dograh pre-call fetch | S |
+| 12.9 | Proactive context: "I see an outage in your area" before the caller asks | ❌ | Dograh pre-call data fetch | S |
+| 12.10 | Sentiment and frustration detection with escalation | ❌ | Dograh QA tags | S |
+| 12.11 | Natural turn-taking, interruptions, back-channels | ◐ (model defaults) | AgentLine, Patter | S |
+| 12.12 | Voice and persona choice, consistent tone, short spoken answers | ◐ | own | S |
+| 12.13 | Accessibility: slower speech, simpler wording, longer silence tolerance | ❌ | own | S |
+| 12.14 | Multiple languages in one call | ❌ | Bolna | S |
+
+## 13. Actions and authorization
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 13.1 | Tool permission tiers: read-only, write, money-moving | ❌ | own | M |
+| 13.2 | Verification level required per tool (caller ID, PIN, SMS code) | ◐ (one level today) | own | M |
+| 13.3 | Confirmation before every write ("shall I book Tuesday 2 pm?") | ❌ | AIReceptionist | M |
+| 13.4 | Idempotent actions so a repeat tool call does not double-book or double-charge | ❌ | Bolna (duplicate-transfer fix) | M |
+| 13.5 | Tool timeouts, retries and circuit breaker | ❌ | Patter | M |
+| 13.6 | Audit trail of every action with caller, tool, result | ❌ | own | M |
+| 13.7 | Undo or cancel within the call | ❌ | own | S |
+| 13.8 | Per-caller action limits (e.g. payments per day) | ❌ | own | S |
+| 13.9 | Data minimization: the model sees only the fields it needs | ❌ | own | S |
+
+## 14. Handoff to humans with context
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 14.1 | Reason code and short summary passed to the human agent | ❌ | Dograh transfer intro, Patter warm transfer | M |
+| 14.2 | Screen pop: caller, verified status, what was already tried | ❌ | own | S |
+| 14.3 | Transcript attached to the ticket or case | ❌ | AIReceptionist | S |
+| 14.4 | Escalation rules: failed twice, frustrated, asked for a person, sensitive topic | ❌ | own | M |
+| 14.5 | Caller is not asked to repeat information after transfer | ❌ | own | M |
+| 14.6 | Human can hand the call back to the assistant | ❌ | SmartCall resume | C |
+
+## 15. Trust, safety and answer quality
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 15.1 | Answers grounded in tools and the knowledge base; "I don't know" leads to a human | ❌ | own | M |
+| 15.2 | Output guardrails (no promises, no legal or medical advice, no competitor talk) | ❌ | Patter | S |
+| 15.3 | Prompt-injection defence for spoken and tool-returned text | ❌ | Patter (SSRF and allow-list ideas), own | M |
+| 15.4 | Policy checks on offers and prices from a single source of truth | ❌ | own | M |
+| 15.5 | Red-team test set (confused, angry, adversarial callers) | ❌ | Patter evals | S |
+| 15.6 | Regression evals for every intent and tool on all four providers | ❌ | Patter evals | M |
+| 15.7 | Human review sampling of recorded calls | ❌ | Dograh QA | S |
+
+## 16. Proactive and multichannel
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 16.1 | Outbound notifications: outage, appointment reminder, payment due | ❌ | Dograh campaigns | C |
+| 16.2 | Callback the caller after an outage is resolved | ❌ | own | C |
+| 16.3 | SMS follow-up with summary and links | ❌ | AIReceptionist | S |
+| 16.4 | Email summary of the call | ❌ | AIReceptionist | C |
+| 16.5 | Chat or web widget using the same flows | ❌ | Dograh embed | C |
+| 16.6 | Post-call satisfaction survey | ❌ | own | C |
+
+## 17. Added from market research (see `BUSINESS_NEEDS.md`)
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 17.1 | After-hours mode: answer, book or take a message when the business is closed | ❌ | VoiceFleet, 3CX posting | M |
+| 17.2 | Booking writeback: availability, book, move, cancel, with confirmation and clean structured data | ❌ | UK dental posting, AI Weekly | M |
+| 17.3 | Overflow handling when staff are busy | ❌ | 3CX posting | S |
+| 17.4 | Fallback routing during an AI or platform outage (call forwarding to a human number) | ◐ (model failure transfers to TSO; platform outage not covered) | 3CX posting | M |
+| 17.5 | Identify as an automated assistant at the start of the call | ❌ | 3CX, Dutch posting | M |
+| 17.6 | Intent routing without numbered menus, with named-staff requests | ◐ (fixed Row 3 routing) | 3CX posting | S |
+| 17.7 | Greeting audio cached and short; barge-in off for the first seconds | ❌ | Dograh data | M |
+| 17.8 | Latency budget with monitoring (alert above about 1.8 s) | ❌ | Loquent, VoiceFleet | M |
+| 17.9 | Filler line or pre-recorded clip while a slow tool runs | ❌ | Dograh data | S |
+| 17.10 | Custom speech vocabulary for the business (names, products, terms) and a "transcripts may contain errors" prompt rule | ❌ | Dograh data | S |
+| 17.11 | Graduated silence handling (filler, "still there?", offer a choice, then close) | ◐ (one reprompt then hang up) | Dograh data | S |
+| 17.12 | Wording audit: no reflexive "anything else?", no menu-style capability lists | ❌ | Loquent | S |
+| 17.13 | Escalate after two confused exchanges; angry callers go to a human | ❌ | Loquent, forum summaries | M |
+| 17.14 | Spam and robocall filtering | ❌ | VoiceFleet | S |
+| 17.15 | Shadow mode and staged rollout (percentage of calls, or hours of the day) | ❌ | forum summaries, Dograh | S |
+| 17.16 | Acceptance test pack a buyer can run (scripted calls, routing accuracy, latency, outage drill) | ❌ | 3CX posting | M |
+| 17.17 | Customer-owned provider accounts and keys (no vendor-held subscriptions) | ❌ | 3CX posting | S |
+| 17.18 | Cost per minute reporting and a monthly estimate at 1k, 5k and 10k minutes | ❌ | 3CX posting | S |
+| 17.19 | Managers can update instructions, hours and routing without a developer | ❌ | 3CX posting | M |
+| 17.20 | Call summaries and sentiment visible to managers | ❌ | 3CX posting | S |
+| 17.21 | Speed-to-lead: call a new lead within about 60 seconds and book | ❌ | Dutch posting | C |
+| 17.22 | Reminders, no-show follow-up and database reactivation | ❌ | Dutch posting | C |
+| 17.23 | Text and WhatsApp assistant sharing the same flows | ❌ | clinic postings | C |
+| 17.24 | EU data hosting option and a sub-processor agreement template | ❌ | Dutch posting | C |
+| 17.25 | Vertical templates (dental, home services, insurance) that deploy per client in hours | ❌ | UK dental, Dutch, VoiceFleet | S |
+| 17.26 | Security assessment pack (pen-test report, data-flow diagram, access controls) | ❌ | pen-test posting | S |
+| 17.27 | Native-speaker test calls and a regression set per language | ❌ | tester posting | C |
+| 17.28 | Business-system integrations library (booking, CRM, ticketing) with per-vendor connectors | ❌ | VoiceFleet, postings | M |
+
+## 18. Cross-industry capabilities (see `INDUSTRY_CATALOG.md`)
+
+Reusable building blocks that industry packs combine. Tier is set by how many of the 26 industries use the capability.
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 18.1 | Book with a specific provider, technician, room or resource | ❌ | industry packs | M |
+| 18.2 | Multi-location: per-location hours, numbers and routing | ❌ | industry packs | M |
+| 18.3 | Service catalog: durations, prices, prerequisites, who can perform | ❌ | industry packs | M |
+| 18.4 | New vs existing customer branching | ❌ | industry packs | M |
+| 18.5 | Waitlist and cancellation backfill | ❌ | industry packs | M |
+| 18.6 | Recurring appointments and series | ❌ | industry packs | C |
+| 18.7 | Emergency and urgent triage with immediate escalation | ❌ | industry packs | M |
+| 18.8 | Emergency-services redirect script, region-aware | ❌ | industry packs | S |
+| 18.9 | Structured intake with validation and conditional questions | ❌ | industry packs | M |
+| 18.10 | Lead qualification and scoring, routed to the right person | ❌ | industry packs | M |
+| 18.11 | Quote or estimate request with callback scheduling | ❌ | industry packs | S |
+| 18.12 | Dispatch: on-call paging and job creation in field-service software | ❌ | industry packs | S |
+| 18.13 | Order status lookup (read-only, verified) | ❌ | industry packs | C |
+| 18.14 | Returns, refunds and exchanges initiation | ❌ | industry packs | C |
+| 18.15 | Secure payment: masked capture or pay-by-link notification | ❌ | industry packs | C |
+| 18.16 | Verification variants: date of birth, last 4, PIN, one-time code | ❌ | industry packs | M |
+| 18.17 | Consent capture logged with timestamp (treatment, marketing, recording) | ❌ | industry packs | M |
+| 18.18 | Caller acting on behalf of someone else (authorized-person rules) | ❌ | industry packs | S |
+| 18.19 | Refill and renewal requests captured without advice | ❌ | industry packs | C |
+| 18.20 | Insurance and plan-acceptance questions, with coverage details captured | ❌ | industry packs | C |
+| 18.21 | Claim or incident first-notice intake | ❌ | industry packs | C |
+| 18.22 | Policy and account service requests (certificates, address changes) | ❌ | industry packs | C |
+| 18.23 | Matter intake with conflict-check data | ❌ | industry packs | C |
+| 18.24 | Reservation with party size, special requests and dietary notes | ❌ | industry packs | C |
+| 18.25 | Takeout or delivery order with menu modifiers | ❌ | industry packs | C |
+| 18.26 | Property inquiry and showing scheduling | ❌ | industry packs | C |
+| 18.27 | Maintenance request intake with priority rules | ❌ | industry packs | C |
+| 18.28 | Vehicle service scheduling with plate or VIN lookup | ❌ | industry packs | C |
+| 18.29 | Caller history recognition (welcome back, last visit) | ❌ | industry packs | M |
+| 18.30 | Sensitive-topic policy: no medical, legal or financial advice; scripted disclaimers | ❌ | industry packs | M |
+| 18.31 | VIP and priority-caller routing | ❌ | industry packs | S |
+| 18.32 | Closure, holiday and emergency-banner announcements | ❌ | industry packs | S |
+| 18.33 | Post-call survey by voice | ❌ | industry packs | C |
+| 18.34 | Class, event and tour registration | ❌ | industry packs | S |
+| 18.35 | Membership and subscription changes | ❌ | industry packs | S |
+| 18.36 | Outage and incident announcements | ❌ | industry packs | S |
+| 18.37 | Arrival-window notifications (outbound) | ❌ | industry packs | S |
+| 18.38 | Pronunciation and glossary dictionary per business | ❌ | industry packs | M |
+| 18.39 | Presence-aware transfer (only to staff who are available) | ❌ | industry packs | S |
+| 18.40 | Voicemail transcription and routing | ❌ | industry packs | C |
+| 18.41 | Recording pause during sensitive capture | ❌ | industry packs | S |
+| 18.42 | Opt-out and do-not-call capture | ❌ | industry packs | C |
+| 18.43 | Branching troubleshooting scripts for any product | ❌ | industry packs | C |
+| 18.44 | Per-business knowledge ingestion (documents, website) into FAQs | ❌ | industry packs | M |
+| 18.45 | Consent-based offer and upsell flows | ❌ | industry packs | M |
+| 18.46 | Appointment-prep instructions read out after booking | ❌ | industry packs | S |
+| 18.47 | Send a form or link after the call (notification only) | ❌ | industry packs | S |
+| 18.48 | After-hours on-call escalation for true emergencies only | ❌ | industry packs | C |
+
+## 19. Business portal and agency console (built in parallel with the backend)
+
+The screens a business owner, their staff and your agency use. They are the user-facing side of the capabilities above: 7.9 (dashboard), 7.2 and 7.5 (transcripts, summaries), 10.2 (admin and versions), 10.3 (sandbox), 10.4 to 10.6 (roles, onboarding, metering), 17.19 and 17.20 (manager control and summaries). Those rows stay as the backend capability; rows here are the screens over them. The UI is built alongside the backend in its own track (see `BUILD_PLAN.md`, UI track), starting with a read-only call and message viewer.
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 19.1 | Portal shell: sign-in, tenant isolation, responsive web app | ❌ | own | M |
+| 19.2 | Roles: owner, manager, staff, read-only; agency admin across tenants | ❌ | own | M |
+| 19.3 | Agency console: all clients with health, usage, alerts and recent failures | ❌ | own | M |
+| 19.4 | Agency staff can open a client's portal view, with every access audited | ❌ | own | S |
+| 19.5 | Call log: filter by date, outcome, location, caller and handoff status | ❌ | own | M |
+| 19.6 | Call detail: transcript, recording player, summary, outcome, actions taken, timeline | ❌ | own | M |
+| 19.7 | Live calls view, with optional listen-in and takeover | ❌ | own | C |
+| 19.8 | Search across transcripts and summaries | ❌ | own | S |
+| 19.9 | Flag a call as wrong or good, with a note that feeds eval cases | ❌ | own | S |
+| 19.10 | Export calls, messages and bookings (CSV) | ❌ | own | S |
+| 19.11 | Message and callback inbox: status, assignee, mark done, reply by SMS or email | ❌ | own | M |
+| 19.12 | Alerts for urgent calls and messages by email, SMS or push, with per-user preferences | ❌ | own | M |
+| 19.13 | Missed, failed and handed-off calls view with reasons | ❌ | own | M |
+| 19.14 | Bookings made by the assistant: view, edit, cancel, reschedule | ❌ | own | S |
+| 19.15 | Waitlist view and manual backfill | ❌ | own | C |
+| 19.16 | Hours, holidays and closure banners editor | ❌ | own | M |
+| 19.17 | Greeting, voice, persona and wording editor with audio preview | ❌ | own | S |
+| 19.18 | Services, prices, durations and prerequisites editor | ❌ | own | M |
+| 19.19 | Knowledge base and FAQ editor, with review of auto-ingested content before it goes live | ❌ | own | M |
+| 19.20 | Routing, escalation rules and transfer-target editor | ❌ | own | M |
+| 19.21 | Locations management with per-location settings | ❌ | own | S |
+| 19.22 | Draft and publish with change diff, version history and rollback | ❌ | own | M |
+| 19.23 | Overview dashboard: calls answered, after-hours calls, bookings, handoffs, minutes | ❌ | own | M |
+| 19.24 | Value view: estimated revenue captured and cost per call or per booking | ❌ | own | S |
+| 19.25 | Scheduled email report (weekly or monthly) and trends | ❌ | own | S |
+| 19.26 | Quality view: tags, sentiment, review queue and sampled calls | ❌ | own | S |
+| 19.27 | Integrations page: connect Google Calendar, CRM and ticketing, with connection health | ❌ | own | M |
+| 19.28 | Phone numbers and routing setup status, with test-call button | ❌ | own | S |
+| 19.29 | Billing: plan, usage, invoices | ❌ | own | C |
+| 19.30 | Data controls: retention settings, export, delete a caller's data | ❌ | own | M |
+| 19.31 | Audit log viewer: who changed what and when | ❌ | own | S |
+| 19.32 | Template library: clone a profile for a new client | ❌ | own | M |
+| 19.33 | Cross-client eval and alert overview for the agency | ❌ | own | S |
+| 19.34 | White-label branding and custom domain | ❌ | own | C |
+| 19.35 | Accessible, mobile-friendly UI; translated UI for non-English markets | ❌ | own | S |
+
 ## Counts
 | Status | Features |
 |---|---|
 | ✅ built | 25 |
-| ◐ partial | 8 |
-| ❌ not started | 73 |
-| **Total** | **106** |
+| ◐ partial | 16 |
+| ❌ not started | 233 |
+| **Total** | **274** |
 
-Must-have (M) not yet built: 1.9, 1.10, 1.11, 1.12, 1.18, 1.19, 2.2 to 2.5, 6.1, 6.2, 6.3, 6.6, 7.2, 7.6, 7.11, 7.12, 8.2, 9.6, 4.10.
+Must-have (M) not yet built: filter the tables above for Tier = M and Status = ❌ or ◐. Sections 11 to 15 add the most must-haves.
 
 ## Notes
 - Statuses reflect the code I read on 2026-12-12; I did not run the project or its tests, so "built" means present in the code, not verified in production.
