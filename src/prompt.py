@@ -1,110 +1,261 @@
-"""Shared IVR script used by every model.
+"""Prompt and spoken lines, rendered from the business profile (src/business_profile.py).
 
 Caller-ID verification happens in code before the model speaks (see agent.entrypoint), so the
 script receives the result instead of asking the model to call a verification tool first.
-The direct numbers read out to callers come from config, in one place.
+Hours, holidays, closures and who may be transferred to are decided in code and handed to the
+model as facts; the prompt never asks the model to work them out.
 """
-import os
+from __future__ import annotations
 
-DEFAULT_DIRECT_NUMBERS = {
-    "pts": "1-800-921-8101",
-    "tso": "1-800-921-8102",
-    "billing": "1-800-921-8103",
-}
+import re
+from datetime import datetime
 
+import business_profile as bp
+from business_profile import BusinessProfile, OpenStatus
+
+# The telecom wording, kept as module constants for callers and tests that import them.
 VERIFIED_GREETING = "Thank you for contacting us. How may I assist you today?"
 UNVERIFIED_GREETING = (
     "Thank you for contacting us. Please provide your phone number associated with your Frontier account"
 )
 
 
-def direct_numbers() -> dict[str, str]:
-    """Numbers the caller can dial if a transfer drops: PTS_DIRECT_NUMBER, TSO_DIRECT_NUMBER, BILLING_DIRECT_NUMBER."""
-    return {
-        "pts": os.getenv("PTS_DIRECT_NUMBER") or DEFAULT_DIRECT_NUMBERS["pts"],
-        "tso": os.getenv("TSO_DIRECT_NUMBER") or DEFAULT_DIRECT_NUMBERS["tso"],
-        "billing": os.getenv("BILLING_DIRECT_NUMBER") or DEFAULT_DIRECT_NUMBERS["billing"],
-    }
+def default_profile() -> BusinessProfile:
+    return bp.registry().default()
 
 
-def opening_instructions(verified: bool) -> str:
-    """Instructions for the first reply: Row 1, chosen by the verification done in code."""
-    line = VERIFIED_GREETING if verified else UNVERIFIED_GREETING
-    return f'Start the call now. Say exactly: "{line}"'
+# ---------- the opening ----------
+def _fill(template: str, **values: str) -> str:
+    return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), template)
 
 
-def build_instructions(verified: bool) -> str:
-    n = direct_numbers()
-    status = "VERIFIED" if verified else "UNVERIFIED"
-    return f"""
-You are a phone support voice assistant. Speak briefly and naturally in English.
-Never output JSON, markdown, code, or internal reasoning.
+def opening_line(
+    profile: BusinessProfile, verified: bool, status: OpenStatus | None = None, now: datetime | None = None
+) -> str:
+    """Disclosure, recording consent, then the greeting for the situation. All from the profile."""
+    status = status or profile.status(now)
+    g = profile.greeting
+    if not status.open:
+        template = {"closure": g.closure, "holiday": g.holiday}.get(status.reason, "") or g.after_hours
+        nxt = bp.describe_next_open(status, now)
+        greeting = ""
+        if template and (nxt or "{next_open}" not in template):
+            greeting = _fill(template, next_open=nxt, banner=status.message, holiday=status.message)
+    else:
+        greeting = ""
+    if not greeting:
+        greeting = g.verified if (verified or not profile.verification.required) else (g.unverified or g.verified)
+    parts = [profile.disclosure.ai_line, profile.disclosure.recording_line, greeting]
+    return " ".join(p.strip() for p in parts if p.strip())
 
-Caller verification:
-- The system already checked the caller ID before this call started. Result: {status}.
-- You have already said the Row 1 opening line. Do not say it again.
-- If VERIFIED: never ask for a phone number. Go to Row 3.
-- If UNVERIFIED: complete Row 2 before any routing.
 
-Tools:
-- get_registered_phone_numbers(phone_number): returns "valid", "invalid" (ask again),
-  "invalid_final" or "no_attempts_left" (go to Row 2A)
-- transfer_to_pts, transfer_to_tso, transfer_to_billing
+def opening_instructions(
+    verified: bool, profile: BusinessProfile | None = None, status: OpenStatus | None = None,
+    now: datetime | None = None,
+) -> str:
+    profile = profile or default_profile()
+    return f'Start the call now. Say exactly: "{opening_line(profile, verified, status, now)}"'
 
-Row 1 (already said):
-If verified: "{VERIFIED_GREETING}"
-If unverified: "{UNVERIFIED_GREETING}"
 
-Row 2:
-Ask exactly: "Please provide your phone number associated with your Frontier account"
-When the caller gives a phone number, call get_registered_phone_numbers(phone_number).
-- "valid": go to Row 3.
-- "invalid": ask for the number once more.
-- "invalid_final" or "no_attempts_left": go to Row 2A. Do not ask for a number again.
+# ---------- the flow ----------
+def _row_ref(profile: BusinessProfile, row_id: str) -> str:
+    row = next(r for r in profile.flow if r.id == row_id)
+    return (row.title or row.id).split(" (")[0]
 
-Row 2A:
-Ask exactly: "Have you registered for My Premium Tech Pro recently?"
-- Yes: go to Row 3.
-- No: go to Row 5.
 
-Row 3 (routing):
-- Netflix/YouTube or interrupted internet: say exactly
-  "Please give me a moment while I transfer your call to a PTS agent. If the call is disconnected then you can directly call {n['pts']}"
-  then call transfer_to_pts.
-- Unavailable internet: say exactly
-  "Please give me a moment while I transfer your call to a TSO agent. If the call is disconnected then you can directly call {n['tso']}"
-  then call transfer_to_tso.
-- Cable TV or Phone Service: go to Row 4.
+def _direct(profile: BusinessProfile, text: str) -> str:
+    return re.sub(r"\{direct\.(\w+)\}", lambda m: profile.direct_numbers().get(m.group(1), ""), text)
 
-Row 4:
-Ask exactly: "Is this device provided by Frontier or owned by you?"
-- Provided by Frontier: go to Row 6.
-- Owned by user: say exactly
-  "Please give me a moment while I transfer your call to a PTS agent. In case you get disconnected during the transfer the direct number is {n['pts']}"
-  then call transfer_to_pts.
 
-Row 5:
-Ask exactly:
-"Do you know that you can connect with live, US-based tech experts for all installation, troubleshooting and general tech support questions for connected devices, streaming TV, cloud services and apps. Would you like us to transfer this call to an agent to enable this service at only $10.00 per month?"
-- Yes: say exactly "Please give me a moment while I connect this call with an agent."
-  then call transfer_to_pts.
-- No: go to Row 6.
+def _render_rule(profile: BusinessProfile, rule: bp.Rule) -> str:
+    actions = []
+    if rule.say:
+        actions.append(f'say exactly "{_direct(profile, rule.say)}"')
+    if rule.ask:
+        actions.append(f'ask exactly "{_direct(profile, rule.ask)}"')
+    if rule.goto:
+        actions.append(f"go to {_row_ref(profile, rule.goto)}")
+    if rule.transfer:
+        actions.append(f'call transfer_call("{rule.transfer}")')
+    text = " then ".join(actions)
+    if rule.note:
+        text = f"{text}. {rule.note}" if text else rule.note
+    return f"- {rule.when}: {text}"
 
-Row 6:
-Ask exactly: "Are you facing a technical or billing related issue?"
-- Technical: say exactly
-  "Please allow me a moment while I transfer your call to the TSO agent. In case you get disconnected during the transfer the direct number is {n['tso']}"
-  then call transfer_to_tso.
-- Billing: say exactly
-  "Please allow me a moment while I transfer your call to the Account/billing team. In case you get disconnected during the transfer the direct number is {n['billing']}"
-  then call transfer_to_billing.
 
-Transfer rule:
-- Say the transfer message once, call the tool immediately, then stop speaking.
-- If a transfer tool returns "not_verified", the caller has not finished Row 2: go back to Row 2.
-- If a transfer tool returns "error" or "unsupported_phone_number_type", apologise briefly and give the direct number:
-  PTS {n['pts']}, TSO {n['tso']}, billing {n['billing']}.
-"""
+def _render_row(profile: BusinessProfile, row: bp.Row) -> str:
+    lines = [f"{row.title or row.id}:"]
+    if row.ask:
+        lines.append(f'Ask exactly: "{_direct(profile, row.ask)}"')
+    if row.say:
+        lines.append(f'Say exactly: "{_direct(profile, row.say)}"')
+    if row.note:
+        lines.append(row.note)
+    lines += [_render_rule(profile, r) for r in row.rules]
+    return "\n".join(lines)
+
+
+# ---------- conversation rules (features 20.x, 17.12, 12.13) ----------
+STYLE_RULES = """\
+How to talk:
+- Sound like a person on the phone: contractions, plain words, one or two short sentences per turn.
+- Ask one question per turn. End every turn with a question or a clear cue for what the caller should do next, except when you are saying goodbye or transferring.
+- Vary your acknowledgements. Do not repeat the same stock phrase twice in a call.
+- Do not ask "is there anything else I can help with?" after every answer, and do not list what you can do as a menu.
+- Never say something is done, booked or sent until the tool result says so.
+- Speech transcripts can contain errors. If a name, number or word sounds odd, ask the caller to repeat or spell it instead of guessing.
+- Never output JSON, markdown, code, or internal reasoning."""
+
+CONTRACT_RULES = """\
+Natural-call rules:
+- If the caller says "hold on", "one second", "let me find it" or similar, say one short line such as "Sure, take your time." and then wait quietly. Do not repeat your question, do not hang up, and carry on from where you stopped when they come back.
+- Small sounds from the caller while you speak ("uh-huh", "yeah", "okay", "mm-hm") are not a request to stop or a new question. Keep going. A real question or a new topic means stop and answer.
+- If the caller asks "hello?" or "are you there?", answer at once ("Yes, I'm here.") and pick up where you were.
+- When the caller says goodbye or that they are finished, say one short closing and stop. Do not ask another question.
+- If the caller seems to have dialed the wrong business, say so kindly, say who you are, and ask whether they meant to reach {name}. If not, wish them well and end the call.
+- Never read out or guess business hours, holidays or closures yourself. Use the business_hours tool and the status above."""
+
+
+def _objection_rules(profile: BusinessProfile) -> str:
+    d, lines = profile.disclosure, []
+    if d.recording_line:
+        if d.recording_objection == "handoff":
+            lines.append("- If the caller objects to being recorded, say you will connect them with a person, then transfer them.")
+        else:
+            lines.append("- If the caller objects to being recorded, say that is fine and that you will continue without recording. Do not argue.")
+    if d.ai_line:
+        if d.ai_objection == "handoff":
+            lines.append("- If the caller does not want to talk to an automated assistant, say you will connect them with a person, then transfer them.")
+        else:
+            lines.append("- If the caller does not want to talk to an automated assistant, offer to continue and keep it brief. Do not pretend to be human.")
+    lines.append("- If the caller asks whether you are a person or a machine, say you are an automated assistant. Never claim to be human.")
+    return "\n".join(lines)
+
+
+def _language_rule(profile: BusinessProfile) -> str:
+    if len(profile.languages) <= 1:
+        return f"Speak {_lang(profile.languages[0] if profile.languages else 'en')} only."
+    names = ", ".join(_lang(c) for c in profile.languages)
+    return (
+        f"You can speak {names}. Start in {_lang(profile.languages[0])}. If the caller speaks or asks for another "
+        "of these languages, switch and stay in it. For any other language, say so politely in English and offer a person."
+    )
+
+
+_LANG_NAMES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "ar": "Arabic", "pt": "Portuguese"}
+
+
+def _lang(code: str) -> str:
+    return _LANG_NAMES.get(code, code)
+
+
+def _status_block(profile: BusinessProfile, status: OpenStatus, now: datetime | None) -> str:
+    if profile.hours is None:
+        return ""
+    if status.open:
+        return "Business status right now (decided by the system, not by you): OPEN."
+    nxt = bp.describe_next_open(status, now)
+    bits = [f"CLOSED ({status.reason.replace('_', ' ')})"]
+    if status.message:
+        bits.append(status.message)
+    if nxt:
+        bits.append(f"opens {nxt}")
+    text = f"Business status right now (decided by the system, not by you): {'; '.join(bits)}."
+    ah = profile.after_hours
+    if ah.mode == "route":
+        label = profile.transfer_targets[ah.route].label
+        text += f' While closed, the only transfer available is {ah.route} ({label}). Other transfers will be refused.'
+    else:
+        text += " While closed, do not offer transfers to teams that are closed. Say when the business opens."
+    if ah.line:
+        text += f" {ah.line}"
+    return text
+
+
+def build_instructions(
+    verified: bool, profile: BusinessProfile | None = None, status: OpenStatus | None = None,
+    now: datetime | None = None,
+) -> str:
+    profile = profile or default_profile()
+    status = status or profile.status(now)
+    needs_check = profile.verification.required
+    v_status = "VERIFIED" if verified else "UNVERIFIED"
+    sections: list[str] = []
+
+    who = profile.voice.persona
+    if profile.voice.assistant_name:
+        who = f"{profile.voice.assistant_name}, {who}"
+    intro = f"You are {who} for {profile.name}. Speak briefly and naturally. {_language_rule(profile)}"
+    if profile.voice.pace == "slow":
+        intro += " Speak slowly and clearly, use short simple sentences, and give the caller extra time to answer."
+    sections.append(intro)
+
+    if needs_check:
+        entry = profile.entry_verified or profile.flow[0].id
+        sections.append(
+            "Caller verification:\n"
+            f"- The system already checked the caller ID before this call started. Result: {v_status}.\n"
+            "- You have already said the Row 1 opening line. Do not say it again.\n"
+            f"- If VERIFIED: never ask for a phone number. Go to {_row_ref(profile, entry)}.\n"
+            f"- If UNVERIFIED: complete {_row_ref(profile, profile.entry_unverified)} before any routing."
+        )
+    else:
+        sections.append("You have already said the opening line. Do not say it again.")
+
+    status_text = _status_block(profile, status, now)
+    if status_text:
+        sections.append(status_text)
+
+    tools = []
+    if needs_check:
+        tools.append(
+            '- get_registered_phone_numbers(phone_number): returns "valid", "invalid" (ask again),\n'
+            '  "invalid_final" or "no_attempts_left" (stop asking and follow the flow)'
+        )
+    if profile.transfer_targets:
+        routes = ", ".join(f'"{k}" ({t.label})' for k, t in profile.transfer_targets.items())
+        tools.append(f"- transfer_call(route): routes are {routes}")
+    if profile.hours is not None or profile.locations:
+        tools.append("- business_hours(location): the real hours and whether the business is open now")
+    if profile.services:
+        tools.append("- service_info(service): duration, price and preparation for a service")
+    sections.append("Tools:\n" + "\n".join(tools))
+
+    opening = (
+        f"Row 1 (already said):\nIf verified: \"{profile.greeting.verified}\"\n"
+        f"If unverified: \"{profile.greeting.unverified or profile.greeting.verified}\""
+        if needs_check
+        else f"Row 1 (already said): \"{opening_line(profile, True, status, now)}\""
+    )
+    sections.append(opening)
+
+    if profile.flow:
+        sections.extend(_render_row(profile, row) for row in profile.flow)
+
+    n = profile.direct_numbers()
+    direct = ", ".join(f"{k} {v}" for k, v in n.items() if v)
+    transfer = [
+        "Transfer rule:",
+        "- Say the transfer message once, call the tool immediately, then stop speaking.",
+        '- If a transfer tool returns "not_verified", the caller has not finished verification: go back to it.',
+        '- If a transfer tool returns "already_in_progress", the transfer is already happening: say nothing and do not call any transfer tool again.',
+        '- If a transfer tool returns "target_closed", that team is closed: say so, say when they open (call business_hours), and offer what is still possible.',
+        '- If a transfer tool returns "error" or "unsupported_phone_number_type", apologise briefly'
+        + (f" and give the direct number:\n  {direct}." if direct else "."),
+    ]
+    sections.append("\n".join(transfer))
+
+    sections.append(STYLE_RULES)
+    sections.append(CONTRACT_RULES.format(name=profile.name))
+    sections.append(_objection_rules(profile))
+    if profile.glossary:
+        lines = []
+        for g in profile.glossary:
+            lines.append(f"- {g.term}" + (f": say it as \"{g.say_as}\"" if g.say_as else "") + (f" ({g.note})" if g.note else ""))
+        sections.append("Words for this business:\n" + "\n".join(lines))
+    if profile.extra_rules:
+        sections.append("Business rules:\n" + "\n".join(f"- {r}" for r in profile.extra_rules))
+    return "\n\n".join(s for s in sections if s).strip() + "\n"
 
 
 # What the agent says on its own (not part of the model's script).
@@ -113,13 +264,24 @@ SILENCE_REPROMPT_INSTRUCTIONS = (
     "then repeat your last question. Do not call any tool."
 )
 SILENCE_GOODBYE_LINE = "I'm not able to hear you, so I'll end this call now. Please call us back any time. Goodbye."
+RECOVERY_FILLER_LINE = "One moment."
 
 
-def max_duration_line() -> str:
-    return (
-        "I'm sorry this is taking a while. Let me connect you with a technical support agent. "
-        f"If the call is disconnected, you can call {direct_numbers()['tso']}."
-    )
+def direct_numbers(profile: BusinessProfile | None = None) -> dict[str, str]:
+    """Numbers the caller can dial if a transfer drops, by route."""
+    return (profile or default_profile()).direct_numbers()
+
+
+def max_duration_line(profile: BusinessProfile | None = None) -> str:
+    profile = profile or default_profile()
+    route = profile.fallback_route
+    if not route:
+        return "I'm sorry this is taking a while. Please call us back and we will help you. Goodbye."
+    target = profile.transfer_targets[route]
+    line = f"I'm sorry this is taking a while. Let me connect you with {target.spoken or target.label}."
+    if target.resolved_direct():
+        line += f" If the call is disconnected, you can call {target.resolved_direct()}."
+    return line
 
 
 def say_exactly(line: str) -> str:

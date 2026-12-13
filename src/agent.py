@@ -24,10 +24,12 @@ from livekit.agents import Agent, AgentSession, JobContext, room_io
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import business_profile  # noqa: E402
 import tools  # noqa: E402
+from business_profile import BusinessProfile  # noqa: E402
 from call_control import CallController, silence_timeout  # noqa: E402
 from prompt import build_instructions, opening_instructions  # noqa: E402
-from tools import ALL_TOOLS, CallState  # noqa: E402
+from tools import CallState  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 for env_file in (".env", ".env.local"):
@@ -54,11 +56,28 @@ def provider() -> str:
     return value
 
 
+def _voice(state: CallState | None, field: str, env: str, default: str) -> str:
+    """Voice for this provider: the business profile's choice, else the environment, else the default."""
+    profile = getattr(state, "profile", None)
+    chosen = getattr(profile.voice, field, "") if profile is not None else ""
+    return chosen or os.getenv(env, default)
+
+
 def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
     # LiveKit marks the caller "away" after this many quiet seconds; CallController reacts to it.
-    common = {"user_away_timeout": silence_timeout()}
+    common = {"user_away_timeout": silence_timeout(userdata)}
     if userdata is not None:
         common["userdata"] = userdata
+        turns = getattr(getattr(userdata, "profile", None), "turns", None)
+        if turns is not None:
+            common["turn_handling"] = {
+                "interruption": {
+                    "min_duration": turns.interruption_min_duration_s,
+                    "min_words": turns.interruption_min_words,
+                    # keep what the caller says while the greeting cannot be interrupted
+                    "discard_audio_if_uninterruptible": not turns.protect_opening,
+                }
+            }
 
     if name == "openai":  # OpenAI Realtime, e.g. gpt-realtime-2.1
         from livekit.plugins import openai
@@ -70,7 +89,7 @@ def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
             **common,
             llm=openai.realtime.RealtimeModel(
                 model=os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1"),
-                voice=os.getenv("OPENAI_VOICE", "alloy"),
+                voice=_voice(userdata, "openai_voice", "OPENAI_VOICE", "alloy"),
                 modalities=["audio"],
                 api_key=key,
             ),
@@ -86,7 +105,7 @@ def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
             **common,
             llm=openai.realtime.GPTLiveModel(
                 model=os.getenv("GPT_LIVE_MODEL", "gpt-live-1"),
-                voice=os.getenv("GPT_LIVE_VOICE", "marin"),
+                voice=_voice(userdata, "gpt_live_voice", "GPT_LIVE_VOICE", "marin"),
                 api_key=key,
             ),
         )
@@ -98,7 +117,7 @@ def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
             **common,
             llm=google.realtime.RealtimeModel(
                 model=os.getenv("GEMINI_MODEL", "gemini-3.8-live"),
-                voice=os.getenv("GEMINI_VOICE", "Puck"),
+                voice=_voice(userdata, "gemini_voice", "GEMINI_VOICE", "Puck"),
                 api_key=os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or None,
             ),
         )
@@ -117,7 +136,7 @@ def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
     return AgentSession(
         **common,
         llm=factory(
-            voice=os.getenv("NOVA_VOICE_ID", "tiffany"),
+            voice=_voice(userdata, "nova_voice", "NOVA_VOICE_ID", "tiffany"),
             turn_detection=os.getenv("NOVA_TURN_DETECTION", "MEDIUM").upper(),
             generate_reply_timeout=float(os.getenv("NOVA_GENERATE_REPLY_TIMEOUT", "20")),
         ),
@@ -154,8 +173,16 @@ def build_room_options(name: str, participant_identity: str | None = None) -> ro
 
 
 class CallRoutingAgent(Agent):
-    def __init__(self, verified: bool = False) -> None:
-        super().__init__(instructions=build_instructions(verified), tools=list(ALL_TOOLS))
+    def __init__(self, verified: bool = False, profile: BusinessProfile | None = None, status=None) -> None:
+        profile = profile or business_profile.registry().default()
+        super().__init__(
+            instructions=build_instructions(verified, profile, status), tools=list(tools.tools_for(profile))
+        )
+
+
+def pick_profile(caller) -> tuple[BusinessProfile, bool]:
+    """The business this call is for, chosen by the number the caller dialed."""
+    return business_profile.registry().resolve(tools.dialed_number(caller))
 
 
 async def entrypoint(ctx: JobContext) -> None:
@@ -166,10 +193,27 @@ async def entrypoint(ctx: JobContext) -> None:
 
     kinds = [rtc.ParticipantKind.PARTICIPANT_KIND_SIP] if _flag("SIP_ONLY") else None
     caller = await (ctx.wait_for_participant(kind=kinds) if kinds else ctx.wait_for_participant())
+
+    # Which business is this? Chosen in code from the dialed number, before the model exists.
+    profile = status = None
+    try:
+        profile, matched = pick_profile(caller)
+        status = profile.status()
+        state.profile, state.tenant_id = profile, profile.tenant_id
+        state.verification_required = profile.verification.required
+        state.max_attempts = profile.limits.max_phone_attempts
+        state.open_reason = status.reason
+        logger.info("[entrypoint] profile=%s matched_by_number=%s open=%s", profile.id, matched, status.open)
+    except Exception:
+        logger.exception("[entrypoint] could not load a business profile room=%s", room)
+
     # Verification runs in code, before the model can say anything.
-    state.caller_id_present, state.verified = await tools.verify_caller_id(caller)
-    if state.verified:
-        state.verified_by = "caller_id"
+    if state.verification_required:
+        state.caller_id_present, state.verified = await tools.verify_caller_id(
+            caller, tools._registry_file(state)
+        )
+        if state.verified:
+            state.verified_by = "caller_id"
     logger.info(
         "[entrypoint] caller_id_present=%s verified=%s", state.caller_id_present, state.verified
     )
@@ -177,16 +221,23 @@ async def entrypoint(ctx: JobContext) -> None:
     controller = CallController(None, ctx, state)
     ctx.add_shutdown_callback(controller.finish)
     try:
+        if profile is None:
+            raise RuntimeError("no business profile")
         session = build_session(model, userdata=state)
         controller.session = session
         controller.attach()
         await session.start(
             room=ctx.room,
-            agent=CallRoutingAgent(verified=state.verified),
+            agent=CallRoutingAgent(verified=state.verified, profile=profile, status=status),
             room_options=build_room_options(model, participant_identity=caller.identity),
         )
         controller.start()
-        session.generate_reply(instructions=opening_instructions(state.verified), tool_choice="none")
+        session.generate_reply(
+            instructions=opening_instructions(state.verified, profile, status),
+            tool_choice="none",
+            # the greeting (disclosure, consent) must be heard in full
+            allow_interruptions=not profile.turns.protect_opening,
+        )
     except Exception:
         logger.exception("[entrypoint] could not start the speech session room=%s", room)
         # Nobody can talk to the caller: hand them to a person instead of leaving dead air.
@@ -195,6 +246,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
 if __name__ == "__main__":
     provider()  # fail fast on a bad MODEL_PROVIDER
+    business_profile.registry().default()  # fail fast on a bad profile or DEFAULT_PROFILE
     tools.check_registry_source()
     agents.cli.run_app(
         agents.WorkerOptions(

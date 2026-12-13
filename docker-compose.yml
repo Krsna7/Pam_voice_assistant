@@ -2,7 +2,11 @@ services:
   livekit:
     image: livekit/livekit-server:v1.8.4
     container_name: livekit-server
-    command: --config /etc/livekit.yaml
+    # NODE_IP: the host's address as the browser sees it (LAN IP). Required for local browser tests.
+    # LIVEKIT_KEYS: "key: secret", chosen by you in .env; use the same pair in LIVEKIT_API_KEY / LIVEKIT_API_SECRET.
+    command: --config /etc/livekit.yaml --node-ip ${NODE_IP:?set NODE_IP in .env to your host LAN IP}
+    environment:
+      LIVEKIT_KEYS: ${LIVEKIT_KEYS:?set LIVEKIT_KEYS in .env, for example "devkey: a-long-random-secret"}
     restart: unless-stopped
     ports:
       - "7880:7880"

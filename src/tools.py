@@ -39,13 +39,26 @@ class CallState:
     attempts: int = 0  # spoken phone numbers checked
     route: str = ""  # pts | tso | billing
     transfer_result: str = ""
+    # why a transfer did not happen: no_target | no_sip_participant | carrier_rejected |
+    # unsupported_phone_number_type | timeout | server_error | already_in_progress | error
+    transfer_detail: str = ""
     transferring: bool = False
     silence_prompts: int = 0
+    model_recoveries: int = 0  # filler + retry after a recoverable model error
     end_reason: str = ""
     first_audio_s: float | None = None
+    # business profile for this call (src/business_profile.py); None = legacy env-only behaviour
+    profile: object = None
+    tenant_id: str = ""
+    verification_required: bool = True  # a profile may opt out; the telecom profile does not
+    max_attempts: int = MAX_PHONE_ATTEMPTS
+    open_reason: str = ""  # "" when open, else closed_hours | holiday | closure
+    hold_until: float = 0.0  # monotonic time until which "hold on" pauses the silence timers
+    caller_goodbye: bool = False
+    holds: int = 0  # times the caller asked to hold
 
     def may_route(self) -> bool:
-        return self.verified or self.attempts >= MAX_PHONE_ATTEMPTS
+        return (not self.verification_required) or self.verified or self.attempts >= self.max_attempts
 
 
 def _state(ctx) -> CallState:
@@ -99,31 +112,52 @@ TRANSFER_TARGET_ENV = {
 }
 
 
-def transfer_target(route: str) -> str:
-    return _transfer_target(*TRANSFER_TARGET_ENV[route])
+def transfer_target(route: str, state: "CallState | None" = None) -> str:
+    """Destination for a route. The call's business profile wins; the old env names still work."""
+    profile = getattr(state, "profile", None)
+    if profile is not None:
+        target = profile.transfer_targets.get(route)
+        return normalize_transfer_target(target.resolved_number()) if target else ""
+    return _transfer_target(*TRANSFER_TARGET_ENV.get(route, ()))
 
 
 def normalize_phone_number(raw: str) -> str:
-    """10-digit US/Canada (NANP) number, or '' if it is not one.
+    """Canonical E.164 number ('+12125550101'), or '' if it is not a valid number.
 
-    Accepts 10 digits, or 11 starting with 1. The area code and exchange cannot start with 0 or 1.
+    A leading '+' or '00' means the caller gave the country code. Otherwise DEFAULT_COUNTRY_CODE
+    (env, default 1) is assumed. +1 numbers follow the North American plan (10 digits, area code
+    and exchange cannot start with 0 or 1). Other countries get a length check (8-15 digits).
     backend/main.py has the same rule; tests check the two agree.
     """
-    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
-    if len(digits) == 11 and digits[0] == "1":
-        digits = digits[1:]
-    if len(digits) != 10 or digits[0] in "01" or digits[3] in "01":
+    text = str(raw or "").strip()
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if text.startswith("+"):
+        pass
+    elif digits.startswith("00"):
+        digits = digits[2:]
+    else:
+        cc = "".join(ch for ch in os.getenv("DEFAULT_COUNTRY_CODE", "1") if ch.isdigit()) or "1"
+        if cc == "1":
+            if len(digits) == 10:
+                digits = "1" + digits
+            elif not (len(digits) == 11 and digits[0] == "1"):
+                return ""  # without a '+', a +1 default accepts only North American shapes
+        elif not digits.startswith(cc) or len(digits) <= 10:
+            digits = cc + digits.lstrip("0")
+    if not 8 <= len(digits) <= 15 or digits[0] == "0":
         return ""
-    return digits
+    if digits[0] == "1" and (len(digits) != 11 or digits[1] in "01" or digits[4] in "01"):
+        return ""
+    return "+" + digits
 
 
-def _registry_path() -> Path:
-    p = Path(os.getenv("REGISTERED_NUMBERS_FILE", "data/registered_numbers.csv"))
+def _registry_path(override: str = "") -> Path:
+    p = Path(override or os.getenv("REGISTERED_NUMBERS_FILE", "data/registered_numbers.csv"))
     return p if p.is_absolute() else ROOT / p
 
 
-def _load_registered_numbers() -> set[str]:
-    path = _registry_path()
+def _load_registered_numbers(registry_file: str = "") -> set[str]:
+    path = _registry_path(registry_file)
     allowed: set[str] = set()
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -133,9 +167,9 @@ def _load_registered_numbers() -> set[str]:
             number = normalize_phone_number(first)
             if number:
                 allowed.add(number)
-    elif not os.getenv("API_BASE_URL", "").strip():
+    elif not os.getenv("API_BASE_URL", "").strip() or registry_file:
         logger.error("registry file missing and no backend configured: %s", path)
-    extra = os.getenv("REGISTERED_PHONE_NUMBERS", "")
+    extra = "" if registry_file else os.getenv("REGISTERED_PHONE_NUMBERS", "")
     for item in extra.split(","):
         number = normalize_phone_number(item)
         if number:
@@ -172,14 +206,22 @@ def _lookup_backend(phone10: str) -> bool | None:
         return None
 
 
-async def is_registered(phone: str) -> bool:
+async def is_registered(phone: str, registry_file: str = "") -> bool:
+    """`registry_file` is a tenant's own registry (profile verification.registry_file); the shared
+    backend answers only for the shared registry, so a tenant with its own file never reaches it."""
     number = normalize_phone_number(phone)
     if not number:
         return False
-    remote = await asyncio.to_thread(_lookup_backend, number)
-    if remote is not None:
-        return remote
-    return number in _load_registered_numbers()
+    if not registry_file:
+        remote = await asyncio.to_thread(_lookup_backend, number)
+        if remote is not None:
+            return remote
+    return number in _load_registered_numbers(registry_file)
+
+
+def _registry_file(state) -> str:
+    profile = getattr(state, "profile", None)
+    return profile.verification.registry_file if profile is not None else ""
 
 
 def _find_sip_participant(job_ctx):
@@ -200,18 +242,27 @@ def caller_numbers(participant) -> list[str]:
         return []
     pattern = r"\+?\d{10,15}"
     attrs = getattr(participant, "attributes", {}) or {}
-    found = re.findall(pattern, attrs.get("sip.phoneNumber", "") or "")
+    # the whole attribute is one number: searching it for any 10 digits would turn
+    # "+44 2125550101" into the US number 212-555-0101
+    attr = str(attrs.get("sip.phoneNumber", "") or "").strip()
+    found = [attr] if attr and re.search(r"\d", attr) else []
     identity = getattr(participant, "identity", "") or ""
     if identity.startswith(("sip_", "sip:")):
         found += re.findall(pattern, identity)
     return found
 
 
-async def verify_caller_id(participant) -> tuple[bool, bool]:
+def dialed_number(participant) -> str:
+    """The number the caller dialed (the SIP trunk number), used only to pick the business profile."""
+    attrs = getattr(participant, "attributes", {}) or {}
+    return str(attrs.get("sip.trunkPhoneNumber", "") or "").strip()
+
+
+async def verify_caller_id(participant, registry_file: str = "") -> tuple[bool, bool]:
     """(caller_id_present, verified). Runs in code before the model says anything."""
     candidates = caller_numbers(participant)
     for candidate in candidates:
-        if await is_registered(candidate):
+        if await is_registered(candidate, registry_file):
             return True, True
     return bool(candidates), False
 
@@ -223,15 +274,15 @@ async def get_registered_phone_numbers(ctx: RunContext, phone_number: str) -> st
     state = _state(ctx)
     if state.verified:
         return "valid"
-    if state.attempts >= MAX_PHONE_ATTEMPTS:
+    if state.attempts >= state.max_attempts:
         return "no_attempts_left"
     state.attempts += 1
-    ok = await is_registered(phone_number)
+    ok = await is_registered(phone_number, _registry_file(state))
     logger.info("[get_registered_phone_numbers] attempt=%d valid=%s", state.attempts, ok)
     if ok:
         state.verified, state.verified_by = True, "spoken_number"
         return "valid"
-    return "invalid" if state.attempts < MAX_PHONE_ATTEMPTS else "invalid_final"
+    return "invalid" if state.attempts < state.max_attempts else "invalid_final"
 
 
 async def _wait_for_announcement(ctx: RunContext | None, label: str) -> None:
@@ -254,20 +305,36 @@ async def _wait_for_announcement(ctx: RunContext | None, label: str) -> None:
         logger.warning("[%s] could not wait for announcement playout: %s", label, exc)
 
 
-async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=None) -> str:
+def transfer_api_timeout() -> float:
+    """Seconds to wait for LiveKit to accept a transfer before giving up."""
+    return float(os.getenv("TRANSFER_API_TIMEOUT", "10"))
+
+
+async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=None, state=None) -> str:
     """Blind-transfer the SIP caller. `before` runs only once the transfer can actually happen.
-    Used by the transfer tools and, with no model involved, by the call-control fallbacks."""
+    Used by the transfer tools and, with no model involved, by the call-control fallbacks.
+
+    Returns what the model is told: "transferred", "unsupported_phone_number_type" or "error".
+    The precise reason for a failure is stored in `state.transfer_detail` (when a state is given)
+    and logged, so the call summary can tell a missing target from a carrier rejection or a timeout.
+    """
+
+    def fail(result: str, detail: str) -> str:
+        if state is not None:
+            state.transfer_detail = detail
+        return result
+
     started = time.monotonic()
     if not destination:
         logger.error("[%s] no transfer target configured", label)
-        return "error"
+        return fail("error", "no_target")
     job_ctx = job_ctx or get_job_context()
     if job_ctx is None:
-        return "error"
+        return fail("error", "no_job_context")
     sip = _find_sip_participant(job_ctx)
     if sip is None:
         logger.error("[%s] no SIP participant in room=%s", label, job_ctx.room.name)
-        return "error"
+        return fail("error", "no_sip_participant")
     if before is not None:
         await before()
     request = TransferSIPParticipantRequest(
@@ -276,9 +343,13 @@ async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=Non
         transfer_to=destination,
     )
     try:
-        await job_ctx.api.sip.transfer_sip_participant(request)
+        # Without a timeout a slow LiveKit API would leave the caller in silence mid-transfer.
+        await asyncio.wait_for(job_ctx.api.sip.transfer_sip_participant(request), timeout=transfer_api_timeout())
         logger.info("[%s] transferred in %.2fs", label, time.monotonic() - started)
         return "transferred"
+    except asyncio.TimeoutError:
+        logger.error("[%s] LiveKit did not answer the transfer within %.0fs", label, transfer_api_timeout())
+        return fail("error", "timeout")
     except api.SipCallError as exc:
         # Raised for a SIP rejection (carrier refused the REFER) or any other transfer failure.
         logger.error(
@@ -288,27 +359,43 @@ async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=Non
             getattr(exc, "sip_status_code", None),
             exc,
         )
-        return "error"
+        return fail("error", "carrier_rejected")
     except api.ServerError as exc:
         logger.error("[%s] server error: %s", label, exc)
         if "don't yet support transfers for this phone number type" in str(exc).lower():
-            return "unsupported_phone_number_type"
-        return "error"
+            return fail("unsupported_phone_number_type", "unsupported_phone_number_type")
+        return fail("error", "server_error")
     except Exception as exc:
         logger.error("[%s] unexpected error: %s", label, exc, exc_info=True)
-        return "error"
+        return fail("error", "error")
 
 
 async def _transfer(ctx: RunContext | None, route: str) -> str:
     label = f"transfer_to_{route}"
     state = _state(ctx)
+    profile = state.profile
+    known = profile.transfer_targets if profile is not None else TRANSFER_TARGET_ENV
+    if route not in known:
+        logger.warning("[transfer_call] unknown route %r", route)
+        return "unknown_route"
     if not state.may_route():
         logger.warning("[%s] refused: caller not verified (attempts=%d)", label, state.attempts)
         return "not_verified"
-    state.route, state.transferring = route, True
+    # Hours are checked here, in code: the model cannot send a caller to a team that is closed.
+    if profile is not None and not profile.target_open(route):
+        logger.info("[%s] refused: target closed", label)
+        state.transfer_detail = "target_closed"
+        return "target_closed"
+    # One transfer per call. A realtime model can emit the tool call again while the REFER is
+    # running (the caller says "hello?", a fresh turn repeats it), and a second REFER can drop the
+    # call. Checked and set with no await in between, so two concurrent calls cannot both pass.
+    if state.transferring or state.end_reason == "transferred":
+        logger.warning("[%s] ignored: a transfer is already in progress or done", label)
+        return "already_in_progress"
+    state.route, state.transferring, state.transfer_detail = route, True, ""
     try:
         result = await sip_transfer(
-            transfer_target(route), label, before=lambda: _wait_for_announcement(ctx, label)
+            transfer_target(route, state), label, before=lambda: _wait_for_announcement(ctx, label), state=state
         )
     finally:
         state.transferring = False
@@ -316,6 +403,60 @@ async def _transfer(ctx: RunContext | None, route: str) -> str:
     if result == "transferred":
         state.end_reason = "transferred"
     return result
+
+
+@function_tool
+async def transfer_call(ctx: RunContext, route: str) -> str:
+    """Transfer the caller to a team. `route` is one of the route names in the instructions."""
+    return await _transfer(ctx, str(route or "").strip().lower())
+
+
+@function_tool
+async def business_hours(ctx: RunContext, location: str = "") -> str:
+    """The business's real opening hours and whether it is open right now. Optionally for one location."""
+    profile = _state(ctx).profile
+    if profile is None:
+        return "no_hours_configured"
+    hours, name = profile.hours, profile.name
+    if location:
+        loc = profile.find_location(location)
+        if loc is None:
+            return "unknown_location"
+        hours, name = loc.hours or profile.hours, loc.name
+    if hours is None:
+        return f"{name} has no fixed hours; it can be reached at any time."
+    status = business_hours_status(hours)
+    return status
+
+
+def business_hours_status(hours) -> str:
+    import business_profile as bp
+
+    status = bp.open_status(hours)
+    weekly = "; ".join(
+        f"{day.capitalize()} {', '.join(r) if r else 'closed'}" for day, r in
+        ((d, hours.weekly.get(d, [])) for d in bp.DAYS)
+    )
+    now = "open now" if status.open else f"closed now ({status.reason.replace('_', ' ')}{': ' + status.message if status.message else ''})"
+    nxt = "" if status.open else f"; opens {bp.describe_next_open(status)}" if status.next_open else ""
+    return f"{now}{nxt}. Regular hours: {weekly}."
+
+
+@function_tool
+async def service_info(ctx: RunContext, service: str) -> str:
+    """Duration, price and preparation for a service the business offers."""
+    profile = _state(ctx).profile
+    found = profile.find_service(service) if profile is not None else None
+    if found is None:
+        return "unknown_service"
+    parts = [found.name]
+    if found.duration_min:
+        parts.append(f"takes about {found.duration_min} minutes")
+    if found.price:
+        parts.append(f"costs {found.price}")
+    if found.prerequisites:
+        parts.append(f"preparation: {found.prerequisites}")
+    return ", ".join(parts)
 
 
 @function_tool
@@ -336,9 +477,18 @@ async def transfer_to_billing(ctx: RunContext) -> str:
     return await _transfer(ctx, "billing")
 
 
-ALL_TOOLS = [
-    get_registered_phone_numbers,
-    transfer_to_pts,
-    transfer_to_tso,
-    transfer_to_billing,
-]
+ALL_TOOLS = [get_registered_phone_numbers, transfer_call, business_hours, service_info]
+
+
+def tools_for(profile) -> list:
+    """The tools this business needs: no verification tool if it does not verify, no catalog tool if it has none."""
+    out = []
+    if profile.verification.required:
+        out.append(get_registered_phone_numbers)
+    if profile.transfer_targets:
+        out.append(transfer_call)
+    if profile.hours is not None or profile.locations:
+        out.append(business_hours)
+    if profile.services:
+        out.append(service_info)
+    return out

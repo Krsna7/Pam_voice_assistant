@@ -1,0 +1,87 @@
+# The original call-routing IVR as a profile: verify the caller, then route to PTS, TSO or billing.
+# Real transfer numbers come from the environment (TRANSFER_TO_PTS, ...), never from this file.
+id: frontier_telecom
+name: My Premium Tech Pro
+industry: telecom
+default: true
+numbers: []            # no dedicated number: this is the DEFAULT_PROFILE
+languages: [en]
+voice:
+  persona: a phone support voice assistant
+greeting:
+  verified: "Thank you for contacting us. How may I assist you today?"
+  unverified: "Thank you for contacting us. Please provide your phone number associated with your Frontier account"
+verification:
+  required: true
+  ask_line: "Please provide your phone number associated with your Frontier account"
+transfer_targets:
+  pts:
+    label: PTS
+    number_env: TRANSFER_TO_PTS,TRANSFER_PTS_NUMBER
+    direct: "1-800-921-8101"
+    direct_env: PTS_DIRECT_NUMBER
+  tso:
+    label: TSO
+    spoken: a technical support agent
+    number_env: TRANSFER_TO_TSO,TRANSFER_TSO_NUMBER
+    direct: "1-800-921-8102"
+    direct_env: TSO_DIRECT_NUMBER
+  billing:
+    label: billing
+    number_env: TRANSFER_TO_BILLING,TRANSFER_ACCOUNT_SERVICES_NUMBER
+    direct: "1-800-921-8103"
+    direct_env: BILLING_DIRECT_NUMBER
+fallback_route: tso
+entry_verified: row3
+entry_unverified: row2
+flow:
+  - id: row2
+    title: "Row 2"
+    ask: "Please provide your phone number associated with your Frontier account"
+    note: "When the caller gives a phone number, call get_registered_phone_numbers(phone_number)."
+    rules:
+      - {when: '"valid"', goto: row3}
+      - {when: '"invalid"', note: "ask for the number once more."}
+      - {when: '"invalid_final" or "no_attempts_left"', goto: row2a, note: "Do not ask for a number again."}
+  - id: row2a
+    title: "Row 2A"
+    ask: "Have you registered for My Premium Tech Pro recently?"
+    rules:
+      - {when: "Yes", goto: row3}
+      - {when: "No", goto: row5}
+  - id: row3
+    title: "Row 3 (routing)"
+    rules:
+      - when: "Netflix/YouTube or interrupted internet"
+        say: "Please give me a moment while I transfer your call to a PTS agent. If the call is disconnected then you can directly call {direct.pts}"
+        transfer: pts
+      - when: "Unavailable internet"
+        say: "Please give me a moment while I transfer your call to a TSO agent. If the call is disconnected then you can directly call {direct.tso}"
+        transfer: tso
+      - {when: "Cable TV or Phone Service", goto: row4}
+  - id: row4
+    title: "Row 4"
+    ask: "Is this device provided by Frontier or owned by you?"
+    rules:
+      - {when: "Provided by Frontier", goto: row6}
+      - when: "Owned by user"
+        say: "Please give me a moment while I transfer your call to a PTS agent. In case you get disconnected during the transfer the direct number is {direct.pts}"
+        transfer: pts
+  - id: row5
+    title: "Row 5"
+    ask: "Do you know that you can connect with live, US-based tech experts for all installation, troubleshooting and general tech support questions for connected devices, streaming TV, cloud services and apps. Would you like us to transfer this call to an agent to enable this service at only $10.00 per month?"
+    rules:
+      - when: "Yes"
+        say: "Please give me a moment while I connect this call with an agent."
+        transfer: pts
+      - {when: "No", goto: row6}
+  - id: row6
+    title: "Row 6"
+    ask: "Are you facing a technical or billing related issue?"
+    rules:
+      - when: "Technical"
+        say: "Please allow me a moment while I transfer your call to the TSO agent. In case you get disconnected during the transfer the direct number is {direct.tso}"
+        transfer: tso
+      - when: "Billing"
+        say: "Please allow me a moment while I transfer your call to the Account/billing team. In case you get disconnected during the transfer the direct number is {direct.billing}"
+        transfer: billing

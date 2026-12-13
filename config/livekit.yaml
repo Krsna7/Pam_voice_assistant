@@ -4,13 +4,12 @@ rtc:
   port_range_start: 60000
   port_range_end: 60100
   use_external_ip: false
-  # Pin to host LAN IP so browser can reach RTC candidates from Dockerized server.
-  # Update this value if your Wi-Fi/IP changes.
-  node_ip: 192.168.29.72
+  # The address browsers use to reach media is passed at start-up (--node-ip, see docker-compose.yml
+  # and NODE_IP in env.example), so this file holds no machine-specific address.
   tcp_port: 7881
 
-keys:
-  devkey: devsecret
+# API keys are passed at start-up through the LIVEKIT_KEYS environment variable
+# (see docker-compose.yml), so no secret lives in this file.
 
 room:
   auto_create: true

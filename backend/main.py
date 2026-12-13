@@ -45,18 +45,43 @@ class CustomerLookupResponse(BaseModel):
     customer_name: str = ""
 
 
-def _normalize_phone(raw: str) -> str:
-    """10-digit US/Canada (NANP) number, or '' if it is not one.
+def _active_statuses() -> set[str]:
+    """Account statuses that count as registered (REGISTERED_STATUSES, comma separated; default: active).
 
-    Same rule as src/tools.py normalize_phone_number (tests check they agree). Longer numbers are
-    rejected rather than cut to their last 10 digits, so a non-US number cannot match a US one.
+    A suspended or closed account is in the CSV but must not pass the caller-ID check.
     """
-    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
-    if len(digits) == 11 and digits[0] == "1":
-        digits = digits[1:]
-    if len(digits) != 10 or digits[0] in "01" or digits[3] in "01":
+    raw = os.getenv("REGISTERED_STATUSES", "active")
+    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
+
+def _normalize_phone(raw: str) -> str:
+    """Canonical E.164 number ('+12125550101'), or '' if it is not a valid number.
+
+    A leading '+' or '00' means the caller gave the country code. Otherwise DEFAULT_COUNTRY_CODE
+    (env, default 1) is assumed. +1 numbers follow the North American plan (10 digits, area code
+    and exchange cannot start with 0 or 1). Other countries get a length check (8-15 digits).
+    Same rule as src/tools.py normalize_phone_number (tests check they agree).
+    """
+    text = str(raw or "").strip()
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if text.startswith("+"):
+        pass
+    elif digits.startswith("00"):
+        digits = digits[2:]
+    else:
+        cc = "".join(ch for ch in os.getenv("DEFAULT_COUNTRY_CODE", "1") if ch.isdigit()) or "1"
+        if cc == "1":
+            if len(digits) == 10:
+                digits = "1" + digits
+            elif not (len(digits) == 11 and digits[0] == "1"):
+                return ""  # without a '+', a +1 default accepts only North American shapes
+        elif not digits.startswith(cc) or len(digits) <= 10:
+            digits = cc + digits.lstrip("0")
+    if not 8 <= len(digits) <= 15 or digits[0] == "0":
         return ""
-    return digits
+    if digits[0] == "1" and (len(digits) != 11 or digits[1] in "01" or digits[4] in "01"):
+        return ""
+    return "+" + digits
 
 
 def _csv_path() -> Path:
@@ -151,8 +176,9 @@ def customers_lookup(
     if not found:
         return CustomerLookupResponse(registered=False)
 
+    status = found["account_status"].strip().lower()
     return CustomerLookupResponse(
-        registered=True,
+        registered=status in _active_statuses(),
         customer_id=found["customer_id"],
         account_status=found["account_status"],
         customer_name=found["customer_name"],

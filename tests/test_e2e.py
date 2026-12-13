@@ -91,13 +91,17 @@ def test_transfer_target_normalisation(raw, want):
 
 
 PHONE_CASES = [
-    ("+1 212-555-0101", "2125550101"), ("12125550101", "2125550101"), ("(212) 555 0101", "2125550101"), ("", ""),
-    ("+1 647 674 6401", "6476746401"),  # Canada
-    ("+44 2125550101", ""),  # not US/Canada: must not match the US number 212-555-0101
-    ("442125550101", ""), ("+91 7995475421", ""),
+    ("+1 212-555-0101", "+12125550101"), ("12125550101", "+12125550101"),
+    ("(212) 555 0101", "+12125550101"), ("2125550101", "+12125550101"), ("", ""),
+    ("+1 647 674 6401", "+16476746401"),  # Canada
+    ("+44 2125550101", "+442125550101"),  # UK keeps its own country code, never matches the US number
+    ("442125550101", ""),  # no '+': a US default accepts only North American shapes
+    ("+91 7995475421", "+917995475421"), ("0044 20 7946 0958", "+442079460958"),
+    ("+971 50 123 4567", "+971501234567"),
+    ("+1234", ""), ("+0123456789", ""), ("+1234567890123456", ""),
     ("0125550101", ""), ("1125550101", ""),  # area code can't start with 0 or 1
     ("2120550101", ""), ("2121550101", ""),  # exchange can't start with 0 or 1
-    ("212555010", ""), ("22125550101", ""), (None, ""),
+    ("+1 212 555 010", ""), ("212555010", ""), ("22125550101", ""), (None, ""),
 ]
 
 
@@ -119,13 +123,13 @@ def test_backend_uses_the_same_phone_rule():
 
 def test_registry_loaded_and_header_skipped():
     nums = tools._load_registered_numbers()
-    assert REGISTERED in nums and "phone_number" not in nums and len(nums) >= 20
-    assert all(len(n) == 10 for n in nums)
+    assert "+1" + REGISTERED in nums and "phone_number" not in nums and len(nums) >= 20
+    assert all(n.startswith("+") and 8 < len(n) <= 16 for n in nums)
 
 
 def test_extra_numbers_env(monkeypatch):
     monkeypatch.setenv("REGISTERED_PHONE_NUMBERS", "9156424399")
-    assert "9156424399" in tools._load_registered_numbers()
+    assert "+19156424399" in tools._load_registered_numbers()
 
 
 def test_registry_missing_file(monkeypatch):
@@ -341,7 +345,7 @@ def test_backend_case_creation(backend, tmp_path, monkeypatch):
     out = json.loads(urllib.request.urlopen(req, timeout=3).read())
     assert out["case_id"].startswith("CASE-")
     record = json.loads(cases.read_text().splitlines()[-1])
-    assert record["case_id"] == out["case_id"] and record["phone_number"] == "2125550101"
+    assert record["case_id"] == out["case_id"] and record["phone_number"] == "+12125550101"
     assert (real_store.read_text() if real_store.exists() else None) == before
 
 
@@ -351,7 +355,7 @@ def test_backend_and_agent_share_registry_variable(backend, tmp_path, monkeypatc
     registry = tmp_path / "numbers.csv"
     registry.write_text("phone_number\n4045550199\n")
     monkeypatch.setenv("REGISTERED_NUMBERS_FILE", str(registry))
-    assert "4045550199" in tools._load_registered_numbers()
+    assert "+14045550199" in tools._load_registered_numbers()
     got = json.loads(urllib.request.urlopen(backend + "/customers/lookup?phone=4045550199", timeout=3).read())
     assert got["registered"] is True
 
@@ -382,7 +386,7 @@ def test_backend_api_key_round_trip(backend, monkeypatch):
         urllib.request.urlopen(backend + "/customers/lookup?phone=2125550101", timeout=3)
     assert err.value.code == 401
     # True (not None) means the agent got an authorised answer from the backend, not the CSV fallback
-    assert tools._lookup_backend("2125550101") is True
+    assert tools._lookup_backend("+12125550101") is True
     req = urllib.request.Request(backend + "/customers/lookup?phone=2125550101",
                                  headers={"Authorization": "Bearer wrong-secret"})
     with pytest.raises(urllib.error.HTTPError) as err:
@@ -455,7 +459,7 @@ def test_room_options_link_the_verified_caller():
 def test_agent_exposes_all_tools():
     a = agent.CallRoutingAgent(verified=True)
     names = {t.info.name for t in a.tools}
-    assert names == {"get_registered_phone_numbers", "transfer_to_pts", "transfer_to_tso", "transfer_to_billing"}
+    assert names == {"get_registered_phone_numbers", "transfer_call"}
     assert "Row 6" in a.instructions and "Result: VERIFIED" in a.instructions
     assert "Result: UNVERIFIED" in agent.CallRoutingAgent(verified=False).instructions
 
@@ -463,7 +467,7 @@ def test_agent_exposes_all_tools():
 # ---------- prompt ----------
 def test_prompt_is_complete_and_mentions_every_tool_and_row():
     text = prompt.build_instructions(verified=False)
-    for needle in ["get_registered_phone_numbers", "transfer_to_pts", "transfer_to_tso", "transfer_to_billing",
+    for needle in ["get_registered_phone_numbers", "transfer_call", '"pts"', '"tso"', '"billing"',
                    "Row 1", "Row 2A", "Row 5", "Row 6", "invalid_final", "not_verified"]:
         assert needle in text
     assert "auto_verify_caller" not in text and "an PTS" not in text and "an TSO" not in text
@@ -503,7 +507,7 @@ class FakeSession:
         for cb in self.handlers.get(event, []):
             cb(types.SimpleNamespace(**kw))
 
-    def generate_reply(self, instructions, tool_choice=None):
+    def generate_reply(self, instructions, tool_choice=None, **kw):
         assert tool_choice == "none"
         self.said.append(instructions)
         return FakeHandle()

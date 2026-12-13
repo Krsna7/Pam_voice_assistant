@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 
 import prompt
@@ -22,21 +23,75 @@ from tools import CallState
 logger = logging.getLogger("phone-assistant")
 
 SAY_TIMEOUT_SECONDS = 20.0
+RECOVERY_SETTLE_SECONDS = 0.8
 
 
-def silence_timeout() -> float:
-    return float(os.getenv("SILENCE_TIMEOUT_SECONDS", "10"))
+def _limit(env: str, from_profile: float | None, default: float) -> float:
+    """An explicit environment variable wins, then the business profile, then the default."""
+    if os.getenv(env, "").strip():
+        return float(os.environ[env])
+    return float(from_profile if from_profile is not None else default)
+
+
+def _profile_limits(state):
+    profile = getattr(state, "profile", None)
+    return profile.limits if profile is not None else None
+
+
+def silence_timeout(state: CallState | None = None) -> float:
+    limits = _profile_limits(state)
+    return _limit("SILENCE_TIMEOUT_SECONDS", limits.silence_timeout_s if limits else None, 10)
+
+
+# "hold on", "one sec", "let me find it": the caller is still there, so do not treat quiet as absence
+HOLD_RE = re.compile(
+    r"\b(hold on|hang on|hold please|one (?:sec|second|moment|minute)|just a (?:sec|second|moment|minute)|"
+    r"give me a (?:sec|second|moment|minute)|wait a (?:sec|second|minute)|bear with me|"
+    r"let me (?:find|check|look|get|grab|see))\b"
+)
+GOODBYE_RE = re.compile(
+    r"(?:(?:ok(?:ay)?|alright|yeah|yes|no|thanks?(?: you)?|thank you(?: so much)?|great|perfect|no problem)\s+)*"
+    r"(?:good ?bye|bye(?: bye)?|have a (?:good|great|nice|wonderful) (?:day|one|night|evening)|that'?s all|"
+    r"that is all|that'?s it|i'?m (?:all )?(?:good|done|set)|nothing else|talk to you later)"
+    r"(?:\s+(?:thanks?|thank you|now))?"
+)
+GOODBYE_GRACE_SECONDS = 1.5
+GOODBYE_MAX_WAIT_SECONDS = 10.0
+
+
+def _norm_speech(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z' ]", " ", str(text or "").lower())).strip()
+
+
+def is_hold_request(text: str) -> bool:
+    words = _norm_speech(text)
+    return 0 < len(words.split()) <= 9 and bool(HOLD_RE.search(words))
+
+
+def is_goodbye(text: str) -> bool:
+    words = _norm_speech(text)
+    return 0 < len(words.split()) <= 7 and bool(GOODBYE_RE.fullmatch(words))
+
+
+def hangup_api_timeout() -> float:
+    return float(os.getenv("HANGUP_API_TIMEOUT", "5"))
 
 
 class CallController:
     def __init__(self, session, job_ctx, state: CallState) -> None:
         self.session, self.job_ctx, self.state = session, job_ctx, state
-        self.silence_reprompts = int(os.getenv("SILENCE_REPROMPTS", "1"))
-        self.silence_timeout = silence_timeout()
-        self.max_call_seconds = float(os.getenv("MAX_CALL_SECONDS", "600"))
+        limits = _profile_limits(state)
+        self.profile = getattr(state, "profile", None)
+        self.silence_reprompts = int(_limit("SILENCE_REPROMPTS", limits.silence_reprompts if limits else None, 1))
+        self.silence_timeout = silence_timeout(state)
+        self.max_call_seconds = _limit("MAX_CALL_SECONDS", limits.max_call_seconds if limits else None, 600)
+        self.hold_seconds = limits.hold_seconds if limits else 60.0
+        self._goodbye_task: asyncio.Task | None = None
         self._silence_task: asyncio.Task | None = None
         self._limit_task: asyncio.Task | None = None
         self._fallback_task: asyncio.Task | None = None
+        self._recovery_task: asyncio.Task | None = None
+        self.max_recoveries = int(os.getenv("MODEL_RECOVERY_MAX", "2"))
         self._ending = False
 
     # ---------- wiring ----------
@@ -45,12 +100,8 @@ class CallController:
         self.session.on("user_state_changed", self._on_user_state)
         self.session.on("agent_state_changed", self._on_agent_state)
         self.session.on("close", self._on_close)
-        self.session.on(
-            "error",
-            lambda ev: logger.error(
-                "session error from %s: %s", type(getattr(ev, "source", None)).__name__, getattr(ev, "error", ev)
-            ),
-        )
+        self.session.on("error", self._on_error)
+        self.session.on("user_input_transcribed", self._on_transcript)
 
     def start(self) -> None:
         """Start the call-length timer. Call once the session is running."""
@@ -73,6 +124,51 @@ class CallController:
             self.state.silence_prompts = 0
             if self._silence_task is not None and not self._silence_task.done():
                 self._silence_task.cancel()
+            if self._goodbye_task is not None and not self._goodbye_task.done():
+                self._goodbye_task.cancel()  # the caller kept talking: they were not leaving
+                self.state.caller_goodbye = False
+
+    def _on_transcript(self, ev) -> None:
+        """React to what the caller said, in code, for the two phrases the model must not decide alone."""
+        if not getattr(ev, "is_final", True) or self._busy():
+            return
+        text = getattr(ev, "transcript", "")
+        if is_hold_request(text):
+            self.state.holds += 1
+            self.state.hold_until = time.monotonic() + self.hold_seconds
+            self.state.silence_prompts = 0
+            if self._silence_task is not None and not self._silence_task.done():
+                self._silence_task.cancel()
+            logger.info("[call_control] caller asked to hold (%d), silence timers paused %.0fs", self.state.holds, self.hold_seconds)
+        elif is_goodbye(text) and (self._goodbye_task is None or self._goodbye_task.done()):
+            self.state.caller_goodbye = True
+            self._goodbye_task = asyncio.create_task(self._end_after_goodbye())
+
+    async def _end_after_goodbye(self) -> None:
+        """The caller said goodbye: let the assistant's closing finish, then end the call."""
+        await asyncio.sleep(GOODBYE_GRACE_SECONDS)
+        waited = 0.0
+        while waited < GOODBYE_MAX_WAIT_SECONDS and getattr(self.session, "agent_state", "listening") in ("speaking", "thinking"):
+            await asyncio.sleep(0.25)
+            waited += 0.25
+        if self._busy() or not self.state.caller_goodbye:
+            return
+        logger.info("[call_control] caller said goodbye, ending the call")
+        self._ending = True
+        await self.hang_up("caller_goodbye")
+
+    def _on_error(self, ev) -> None:
+        error = getattr(ev, "error", ev)
+        logger.error("session error from %s: %s", type(getattr(ev, "source", None)).__name__, error)
+        # Unrecoverable errors close the session; _on_close then moves the caller to TSO.
+        # A recoverable model error leaves the session open but the caller's turn can go unanswered.
+        if getattr(error, "type", "") not in ("realtime_model_error", "llm_error"):
+            return
+        if not getattr(error, "recoverable", False) or self._busy():
+            return
+        if self._recovery_task is not None and not self._recovery_task.done():
+            return  # a burst of errors is one recovery
+        self._recovery_task = asyncio.create_task(self._recover())
 
     def _on_close(self, ev) -> None:
         reason = str(getattr(getattr(ev, "reason", None), "value", getattr(ev, "reason", "")))
@@ -89,8 +185,49 @@ class CallController:
         except Exception as exc:
             logger.warning("[call_control] could not speak: %s", exc)
 
+    def _agent_owes_a_reply(self) -> bool:
+        """False when the model is already speaking or thinking, or its last turn was an answer."""
+        if getattr(self.session, "agent_state", "listening") in ("speaking", "thinking"):
+            return False
+        try:
+            items = [m for m in self.session.history.items if getattr(m, "role", None) in ("user", "assistant")]
+            return not items or items[-1].role == "user"
+        except Exception:
+            return True  # cannot tell: recovering is the safer way to be wrong
+
+    async def _recover(self) -> None:
+        """After a recoverable model error: a short filler, then ask the model to answer again.
+
+        Waits a moment first, because the model often recovers by itself and a second answer on top
+        of its own would be worse than silence. Capped per call; past the cap the caller goes to TSO.
+        """
+        await asyncio.sleep(RECOVERY_SETTLE_SECONDS)
+        if self._busy() or not self._agent_owes_a_reply():
+            return
+        if self.state.model_recoveries >= self.max_recoveries:
+            logger.error("[call_control] model errors persist after %d recoveries", self.state.model_recoveries)
+            await self.fallback("model_error_repeated")
+            return
+        self.state.model_recoveries += 1
+        logger.warning("[call_control] recovering from a model error (%d/%d)", self.state.model_recoveries, self.max_recoveries)
+        await self._say(prompt.say_exactly(prompt.RECOVERY_FILLER_LINE))
+        try:
+            self.session.generate_reply()
+        except Exception as exc:
+            logger.warning("[call_control] could not retry the reply: %s", exc)
+
+    async def _wait_out_hold(self) -> bool:
+        """Sleep while the caller is on hold. True if the caller came back during it."""
+        while (remaining := self.state.hold_until - time.monotonic()) > 0:
+            await asyncio.sleep(min(remaining, 1.0))
+            if getattr(self.session, "user_state", "away") != "away":
+                return True
+        return False
+
     async def _handle_silence(self) -> None:
         while not self._busy():
+            if await self._wait_out_hold():
+                return
             if self.state.silence_prompts >= self.silence_reprompts:
                 logger.info("[call_control] caller silent after %d reprompt(s), hanging up", self.state.silence_prompts)
                 self._ending = True
@@ -112,7 +249,7 @@ class CallController:
         if self._silence_task is not None:
             self._silence_task.cancel()
         self.state.end_reason = "max_duration"
-        await self._say(prompt.say_exactly(prompt.max_duration_line()))
+        await self._say(prompt.say_exactly(prompt.max_duration_line(self.profile)))
         await self._transfer_or_hang_up("max_duration_transfer")
 
     async def fallback(self, reason: str) -> None:
@@ -125,9 +262,24 @@ class CallController:
         await self._transfer_or_hang_up("fallback_transfer")
 
     async def _transfer_or_hang_up(self, label: str) -> None:
-        self.state.route, self.state.transferring = "tso", True
+        if self.state.transferring or self.state.end_reason == "transferred":
+            # the model's own transfer tool is already moving the caller; a second REFER could drop them
+            logger.info("[call_control] %s skipped: a transfer is already in progress or done", label)
+            return
+        route = (self.profile.fallback_route if self.profile is not None else "tso") or ""
+        if self.profile is not None and route and not self.profile.target_open(route):
+            # never hand a caller to a closed team: use the after-hours route, else just end the call
+            ah = self.profile.after_hours
+            route = ah.route if ah.mode == "route" and self.profile.target_open(ah.route) else ""
+            if not route:
+                logger.warning("[call_control] %s: no open transfer target, hanging up", label)
+                await self.hang_up(self.state.end_reason or label)
+                return
+        self.state.route, self.state.transferring, self.state.transfer_detail = route, True, ""
         try:
-            result = await tools.sip_transfer(tools.transfer_target("tso"), label, job_ctx=self.job_ctx)
+            result = await tools.sip_transfer(
+                tools.transfer_target(route, self.state), label, job_ctx=self.job_ctx, state=self.state
+            )
         finally:
             self.state.transferring = False
         self.state.transfer_result = result
@@ -139,13 +291,15 @@ class CallController:
         self.state.end_reason = self.state.end_reason or reason
         self._cancel_timers()
         try:
-            await self.job_ctx.delete_room()
+            await asyncio.wait_for(self.job_ctx.delete_room(), timeout=hangup_api_timeout())
+        except asyncio.TimeoutError:
+            logger.error("[call_control] hang up timed out after %.0fs", hangup_api_timeout())
         except Exception as exc:
             logger.error("[call_control] hang up failed: %s", exc)
 
     def _cancel_timers(self) -> None:
         current = asyncio.current_task()
-        for task in (self._silence_task, self._limit_task):
+        for task in (self._silence_task, self._limit_task, self._recovery_task, self._goodbye_task):
             if task is not None and task is not current and not task.done():
                 task.cancel()
 
@@ -163,7 +317,13 @@ class CallController:
             "phone_attempts": s.attempts,
             "route": s.route,
             "transfer_result": s.transfer_result,
+            "transfer_detail": s.transfer_detail,
+            "profile": getattr(self.profile, "id", ""),
+            "tenant": s.tenant_id,
+            "open_reason": s.open_reason,
+            "holds": s.holds,
             "silence_prompts": s.silence_prompts,
+            "model_recoveries": s.model_recoveries,
             "end_reason": s.end_reason or "caller_hung_up",
         }
         out.update(_latency(self.session))

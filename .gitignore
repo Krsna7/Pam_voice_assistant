@@ -54,4 +54,13 @@ Thumbs.db
 # ---- Misc ----
 backend-src.zip
 *.zip
+
+# ---- Claude Code setup (local only, never committed) ----
 .claude/
+CLAUDE.md
+**/CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+
+# Obsidian vault settings
+.obsidian/

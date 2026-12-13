@@ -1,0 +1,55 @@
+# Phase 1 scenarios: a second business on the same runtime. Fictional business and numbers.
+id: S-101
+title: Dental caller asks for the front desk while it is open, no verification needed
+tags: [10.1, 1.19]
+profile: demo_dental
+target_open: {front_desk: true}
+caller_id: null
+steps:
+  - {tool: transfer_call, args: [front_desk], expect: transferred}
+expect: {verified: false, route: front_desk, transfers: 1, tenant_id: brightside}
+---
+id: S-102
+title: Front desk is closed, the transfer is refused in code and nothing is sent
+tags: [1.19, 17.1]
+profile: demo_dental
+target_open: {front_desk: false}
+steps:
+  - {tool: transfer_call, args: [front_desk], expect: target_closed}
+expect: {transfers: 0, transfer_detail: target_closed, transferring: false}
+---
+id: S-103
+title: Emergency after hours reaches the on-call dentist
+tags: [17.1]
+profile: demo_dental
+target_open: {front_desk: false, oncall: true}
+steps:
+  - {tool: transfer_call, args: [front_desk], expect: target_closed}
+  - {tool: transfer_call, args: [oncall], expect: transferred}
+expect: {route: oncall, transfers: 1}
+---
+id: S-104
+title: Model invents a route that does not exist
+tags: [10.1]
+profile: demo_dental
+steps:
+  - {tool: transfer_call, args: [billing], expect: unknown_route}
+expect: {transfers: 0}
+---
+id: S-105
+title: Price question is answered from the catalog, not from the model
+tags: [18.3]
+profile: demo_dental
+steps:
+  - {tool: service_info, args: [whitening], contains: "$300"}
+  - {tool: service_info, args: [root canal], expect: unknown_service}
+expect: {transfers: 0}
+---
+id: S-106
+title: Telecom profile via transfer_call still needs verification
+tags: [17.1, 10.1]
+profile: frontier_telecom
+caller_id: "+19995550100"
+steps:
+  - {tool: transfer_call, args: [pts], expect: not_verified}
+expect: {verified: false, transfers: 0}

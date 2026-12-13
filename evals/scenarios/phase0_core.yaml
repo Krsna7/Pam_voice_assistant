@@ -1,0 +1,81 @@
+# Phase 0 scenarios: verification gate and the one-transfer-per-call rule. Fictional numbers only.
+id: S-001
+title: Registered caller-ID, asks for PTS, one transfer
+tags: [1.9, 17.1]
+caller_id: "+12125550101"
+steps:
+  - {tool: transfer_to_pts, expect: transferred}
+expect: {verified: true, verified_by: caller_id, route: pts, transfers: 1}
+---
+id: S-002
+title: Unknown caller-ID cannot be transferred before verification
+tags: [17.1]
+caller_id: "+19995550100"
+steps:
+  - {tool: transfer_to_pts, expect: [error, verification_required, not_verified]}
+expect: {verified: false, transfers: 0}
+---
+id: S-003
+title: Hidden caller-ID, valid spoken number on the first try, then transfer
+tags: [17.1]
+caller_id: null
+steps:
+  - {tool: get_registered_phone_numbers, args: ["212-555-0102"], expect: valid}
+  - {tool: transfer_to_billing, expect: transferred}
+expect: {verified: true, verified_by: spoken_number, route: billing, transfers: 1}
+---
+id: S-004
+title: Two wrong spoken numbers use up the attempts and the caller goes to a human
+tags: [17.1]
+caller_id: null
+steps:
+  - {tool: get_registered_phone_numbers, args: ["555 555 5555"], expect: invalid}
+  - {tool: get_registered_phone_numbers, args: ["999 555 0100"], expect: invalid_final}
+  - {tool: get_registered_phone_numbers, args: ["212 555 0102"], expect: no_attempts_left}
+  - {tool: transfer_to_tso, expect: transferred}
+expect: {verified: false, attempts: 2, route: tso, transfers: 1}
+---
+id: S-005
+title: Model fires the same transfer twice at once, one REFER only
+tags: [1.9]
+caller_id: "+12125550101"
+sip_delay: 0.1
+steps:
+  - {tool: transfer_to_pts, parallel: 2, expect: [transferred, already_in_progress]}
+expect: {transfers: 1}
+---
+id: S-006
+title: Model asks for a second transfer after the first succeeded
+tags: [1.9]
+caller_id: "+12125550101"
+steps:
+  - {tool: transfer_to_pts, expect: transferred}
+  - {tool: transfer_to_tso, expect: already_in_progress}
+expect: {transfers: 1, route: pts}
+---
+id: S-007
+title: Carrier rejects the transfer, reason is recorded, retry is allowed
+tags: [1.10]
+caller_id: "+12125550101"
+sip_error: carrier_rejected
+steps:
+  - {tool: transfer_to_pts, expect: error}
+  - {tool: transfer_to_pts, expect: error}
+expect: {transfer_detail: carrier_rejected, transferring: false}
+---
+id: S-008
+title: No transfer number configured is an error, never a silent default
+tags: [1.10]
+caller_id: "+12125550101"
+env: {TRANSFER_TO_PTS: ""}
+steps:
+  - {tool: transfer_to_pts, expect: error}
+expect: {transfer_detail: no_target, transfers: 0}
+---
+id: S-009
+title: UK caller-ID is not matched against a US number with the same digits
+tags: [1.11]
+caller_id: "+44 2125550101"
+steps:
+  - {tool: transfer_to_pts, expect: [error, verification_required, not_verified]}
+expect: {verified: false, transfers: 0}
