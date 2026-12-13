@@ -265,6 +265,7 @@ SILENCE_REPROMPT_INSTRUCTIONS = (
 )
 SILENCE_GOODBYE_LINE = "I'm not able to hear you, so I'll end this call now. Please call us back any time. Goodbye."
 RECOVERY_FILLER_LINE = "One moment."
+TOOL_FILLER_LINE = "Let me check that."  # said once if a lookup runs longer than limits.filler_delay_s
 
 
 def direct_numbers(profile: BusinessProfile | None = None) -> dict[str, str]:

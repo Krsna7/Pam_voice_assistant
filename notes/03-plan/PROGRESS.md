@@ -7,7 +7,7 @@ tags: [build-record, status]
 Status of each build phase. Feature IDs refer to `notes/02-product/FEATURES.md`; the phase plan and exit gates are in `notes/03-plan/BUILD_PLAN.md`.
 "Verified" means an offline test passes. Nothing here has been run against a live phone call or a real model provider yet.
 
-Test suite: 239 offline tests, all passing (`python -m pytest -q`), plus 15 scenarios in `evals/scenarios/`.
+Test suite: 265 offline tests, all passing (`python -m pytest -q`), plus 15 scenarios in `evals/scenarios/`.
 
 ## Status at a glance
 ```mermaid
@@ -74,7 +74,11 @@ Not verified: `--node-ip` and `LIVEKIT_KEYS` in `docker-compose.yml` against liv
 | 20.5 | A spoken goodbye ends the call after the assistant finishes | Built, verified offline with fake events |
 | 20.1, 20.3 | Protected opening; back-channel tolerance | Wired as session settings. **Needs live verification**: realtime models handle turn-taking on their side |
 | 20.4, 20.6, 20.7, 20.8, 12.13, 1.22 | Dead-air answer, wrong number, style policy, recording and AI objections, slow mode, languages | Prompt rules only. The model's behaviour is not yet measured |
-| 17.9, 17.7, 20.25 | Filler during slow tools, cached greeting audio, pre-recorded lines | Not built |
+| 1.24 | Noise-cancellation model is a setting (`NOISE_MODEL`: `bvc`, `bvc_telephony`, `nc`, `off`); the default stays `bvc` | Built, verified offline. Which model sounds better, and whether it works on a self-hosted server, need live calls |
+| 1.25 | Turn sensitivity per profile: OpenAI eagerness, Gemini start, end and pause settings, Nova turn detection; empty keeps the provider default | Built, verified offline that the settings reach the model arguments. Their effect is not measured |
+| 17.9 | Filler line ("Let me check that.") when the caller-number lookup runs longer than `limits.filler_delay_s`, using the framework's `RunContext.with_filler` | Built for that one lookup, verified offline with a fake. Other slow steps (a calendar, later) will use the same helper |
+| – | The silence handler ignores an "away" report while the agent is speaking or thinking | Built, verified offline |
+| 17.7, 20.25 | Cached greeting audio, pre-recorded lines | Not built |
 
 Exit gate check (`notes/03-plan/BUILD_PLAN.md`):
 - A business is fully described by one profile: yes.
@@ -88,10 +92,9 @@ Found by comparing what we built with the reference repos and the framework; det
 
 | Item | Why | Phase |
 |---|---|---|
-| 1.24 Noise model per call (`BVCTelephony` for phone callers) and a check that noise cancellation works on a self-hosted server | We use the general model for SIP audio. Whether the plugin works without LiveKit Cloud is unverified, and the current `try/except` would not catch a refusal at runtime | 1 (needs a live A/B) |
-| 1.25 Turn sensitivity per profile | The OpenAI path defaults to semantic voice detection but we never set it | 1 |
-| 17.9 Filler on the framework's `with_filler` | Nothing to port | 1 |
-| Scenarios: silence timer while the agent talks; echo counted as interruption | Cases taken from Dograh and SmartCall | 1 |
+| 1.24 live part: compare `bvc` with `bvc_telephony` on real calls, then pick the default; check noise cancellation on a self-hosted server (`env.example` says BVC needs LiveKit Cloud) | The setting exists; the choice needs ears. The `try/except` would not catch a refusal at runtime | 1 (live) |
+| 1.25 live part: choose eagerness and sensitivity values per business | The fields exist and default to the provider's setting | 1 (live) |
+| Echo counted as an interruption, and backchannel words | Cascaded pipelines only; our speech-to-speech models decide on their side. Check per provider first | 1 (live) |
 | 20.26 `EndCallTool` next to the goodbye detector | Our detector is English only | 2 |
 | 2.4 `GetDtmfTask` instead of Bolna's accumulator | Same framework | 2 |
 | 17.2, 3.15 Google Calendar rules and encrypted tokens from the MIT Hiberius repo | Replaces an AGPL-only reference | 4 and 5 |

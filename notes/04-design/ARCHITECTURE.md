@@ -186,15 +186,15 @@ Caller audio goes SIP trunk, LiveKit room, optional noise cancellation, then the
 
 | Setting | Where | Today | Planned |
 |---|---|---|---|
-| Noise cancellation | `NOISE_CANCELLATION` in `build_room_options` | The general model (`BVC`) for every call | A choice of model (`NOISE_MODEL`), the telephony model by default for phone callers, and a startup check on the server in use (features 1.24). Whether the plugin works on a self-hosted server is not verified |
-| Turn-taking | `turns` in the profile, passed as `turn_handling` | Interruption length and words; model defaults for the rest | Per-model sensitivity (OpenAI eagerness, Gemini activity detection) (1.25) |
+| Noise cancellation | `NOISE_CANCELLATION` in `build_room_options` | `NOISE_MODEL`: `bvc` (default), `bvc_telephony`, `nc` or `off`; the choice is logged at start (1.24) | Pick the default after comparing on real calls. `env.example` says BVC needs LiveKit Cloud; not checked on a self-hosted server |
+| Turn-taking | `turns` in the profile, passed as `turn_handling` | Interruption length and words, plus optional per-model sensitivity: OpenAI eagerness, Gemini start, end and pause, Nova turn detection (1.25). `agent.turn_options` turns them into model arguments; empty keeps the provider default | Choose values per business after live calls |
 | Interruption of the greeting | `protect_opening` | Greeting cannot be interrupted; caller speech during it is kept | Unchanged |
 
 ## Planned changes from the second research pass
 
 Sources and licences are in [BETTER_IMPLEMENTATIONS](../07-research/BETTER_IMPLEMENTATIONS.md); the rule is in [0005](decisions/0005-use-the-framework-before-our-own-code.md).
 - **Ending a call.** Today code detects an English goodbye. Planned: the framework's `EndCallTool` lets the model end the call in any language, and our guard still refuses it during a transfer or a hold and still writes the summary (20.26). The decision table above does not change: code still decides whether the call may end.
-- **Slow tools.** Filler speech uses `RunContext.with_filler` (17.9).
+- **Slow tools.** Built for the caller-number lookup: `tools.slow_step` wraps it in the framework's `RunContext.with_filler` and says one short line after `limits.filler_delay_s`. Later slow steps reuse it (17.9).
 - **Keypad.** Digit entry uses `GetDtmfTask` (2.4).
 - **Calendar.** A `Calendar` interface with a fake for tests and a Google implementation; availability rules from `freeBusy`, lead time, step, buffer and maximum days; tokens encrypted at rest (17.2, 3.15). Every booking still goes through the action layer (Phase 4).
 - **Model failover.** A second speech model can be tried before a human handoff, through the framework's fallback adapter (1.13).

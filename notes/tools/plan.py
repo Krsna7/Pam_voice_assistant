@@ -145,12 +145,12 @@ P=[
 # Status line shown under a phase heading (hand-maintained; PROGRESS.md is the record).
 STATUS={
  "0":"built and verified offline; the all-provider live eval run and a secrets manager remain. See `PROGRESS.md`.",
- "1":"built and verified offline, except filler, cached greeting audio, pre-recorded lines and speech-vocabulary boosting. Behaviour with real models is not measured. See `PROGRESS.md`.",
+ "1":"built and verified offline, except cached greeting audio, pre-recorded lines, speech-vocabulary boosting and filler beyond the caller-number lookup. Behaviour with real models is not measured. See `PROGRESS.md`.",
 }
 # Pointers to better implementations (see 07-research/BETTER_IMPLEMENTATIONS.md), shown first in Build notes.
 BI="**Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** "
 EXTRA={
- "1":BI+"build 17.9 on the framework's `RunContext.with_filler`; add the silence-while-agent-speaks and echo-as-interruption scenarios; check backchannel handling per provider; try `BVCTelephony` for noise cancellation and A/B it on calls; check that noise cancellation works on a self-hosted server; add eagerness and activity-sensitivity settings to the profile (section 5).",
+ "1":BI+"done offline: `with_filler` for the caller-number lookup (17.9), the `NOISE_MODEL` setting (1.24), per-profile turn sensitivity (1.25) and the silence guard. Still to do live: A/B `bvc` against `bvc_telephony` on calls, check noise cancellation on a self-hosted server, choose sensitivity values, check backchannel and echo handling per provider (section 5).",
  "2":BI+"use `GetDtmfTask` for keypad entry (2.4) instead of Bolna's accumulator; add `EndCallTool` so goodbye works in any language, keeping our code guard; save before the farewell (1.18).",
  "5":BI+"the MIT Hiberius repo has the Google Calendar rules (free/busy, lead time, step, buffer, max days) and encrypted token storage; use LiveKit's `Calendar` protocol and `FakeCalendar` for the interface. This replaces the AGPL AIReceptionist as the main reference.",
  "6":BI+"`ToolSearchToolset` only if a pack has about 15 or more tools; never as the only route to a gated tool.",

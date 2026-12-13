@@ -275,12 +275,19 @@ class Limits(_Model):
     silence_reprompts: int = 1
     hold_seconds: float = 60  # how long "hold on" pauses the silence timers
     max_phone_attempts: int = 2
+    filler_delay_s: float = Field(default=2.5, ge=0)  # a slow lookup runs this long before a short filler line
 
 
 class Turns(_Model):
     protect_opening: bool = True  # the greeting cannot be cut off, and caller speech during it is kept
     interruption_min_duration_s: float = 0.5
     interruption_min_words: int = 0
+    # How quickly each speech model decides the caller has finished. Empty keeps the provider's default.
+    openai_eagerness: Literal["", "auto", "low", "medium", "high"] = ""  # OpenAI Realtime semantic voice detection
+    gemini_start_sensitivity: Literal["", "low", "high"] = ""  # Gemini Live: how readily speech starts a turn
+    gemini_end_sensitivity: Literal["", "low", "high"] = ""  # Gemini Live: how readily a pause ends a turn
+    gemini_silence_ms: int = Field(default=0, ge=0, le=5000)  # Gemini Live: pause that ends a turn; 0 = default
+    nova_turn_detection: Literal["", "low", "medium", "high"] = ""  # Nova Sonic; empty uses NOVA_TURN_DETECTION
 
 
 class BusinessProfile(_Model):

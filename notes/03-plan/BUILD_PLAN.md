@@ -127,12 +127,12 @@ Already built (✅): 41. Partial items (◐) are included in their phase.
 
 **Depends on:** phase 0
 
-**Status (2026-12-13):** built and verified offline, except filler, cached greeting audio, pre-recorded lines and speech-vocabulary boosting. Behaviour with real models is not measured. See `PROGRESS.md`.
+**Status (2026-12-13):** built and verified offline, except cached greeting audio, pre-recorded lines, speech-vocabulary boosting and filler beyond the caller-number lookup. Behaviour with real models is not measured. See `PROGRESS.md`.
 
 **Exit gate:** A business is fully described by one profile (number, name, greeting, voice, hours, holidays, locations, services, transfer targets, languages, glossary). Dialing a different number loads a different profile with no code change. After-hours, disclosure and recording-consent lines play from the profile. The existing telecom flow runs as one profile with unchanged behavior.
 
 **Build notes:**
-- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** build 17.9 on the framework's `RunContext.with_filler`; add the silence-while-agent-speaks and echo-as-interruption scenarios; check backchannel handling per provider; try `BVCTelephony` for noise cancellation and A/B it on calls; check that noise cancellation works on a self-hosted server; add eagerness and activity-sensitivity settings to the profile (section 5).
+- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** done offline: `with_filler` for the caller-number lookup (17.9), the `NOISE_MODEL` setting (1.24), per-profile turn sensitivity (1.25) and the silence guard. Still to do live: A/B `bvc` against `bvc_telephony` on calls, check noise cancellation on a self-hosted server, choose sensitivity values, check backchannel and echo handling per provider (section 5).
 - Profile is data (YAML or JSON, validated by a schema), loaded by dialed number, rendered into the prompt. Start with files; move to a database only in phase 10.
 - Multi-tenant here means isolation of config and data by tenant id from day one, even though the admin console comes later. Retrofitting tenant ids is expensive.
 - Hours, holidays and locations are evaluated by code, never by the model.
@@ -161,7 +161,7 @@ Already built (✅): 41. Partial items (◐) are included in their phase.
 | 1.21 | Tunable barge-in and turn-taking for phone audio | ❌ | S |
 | 17.11 | Graduated silence handling (filler, "still there?", offer a choice, then close) | ◐ | S |
 | 17.12 | Wording audit: no reflexive "anything else?", no menu-style capability lists | ❌ | S |
-| 17.9 | Filler line or pre-recorded clip while a slow tool runs | ❌ | S |
+| 17.9 | Filler line or pre-recorded clip while a slow tool runs | ◐ | S |
 | 17.6 | Intent routing without numbered menus, with named-staff requests | ◐ | S |
 | 20.1 | Protected opening: caller speech during the greeting is kept and answered, and a short "hello?" does not cancel or garble the greeting | ◐ | M |
 | 20.2 | Hold and wait handling: "hold on", "one sec", "let me find it" pause the silence timers; the agent waits patiently, then resumes where it was | ✅ | M |
@@ -172,8 +172,8 @@ Already built (✅): 41. Partial items (◐) are included in their phase.
 | 20.7 | Conversation style policy: contractions, short turns, one question per turn, every turn ends with a question or clear cue, no repeated stock phrases, no reflexive "anything else?"; measured in evals | ◐ | M |
 | 20.8 | Recording and AI objection handling: "don't record me", "I won't talk to a robot" are honored (continue without recording, or hand off) | ◐ | M |
 | 20.25 | Hybrid pre-recorded key lines (greeting, disclosure, closings) with a cloned voice for the rest | ❌ | C |
-| 1.24 | Selectable noise-cancellation model per call (the telephony model for phone callers, off, or a general one) and a startup check that it works on the server in use (self-hosted or LiveKit Cloud) | ❌ | S |
-| 1.25 | Per-profile turn sensitivity for each speech model (OpenAI eagerness, Gemini activity detection, Nova turn detection) | ❌ | S |
+| 1.24 | Selectable noise-cancellation model per call (the telephony model for phone callers, off, or a general one) and a startup check that it works on the server in use (self-hosted or LiveKit Cloud) | ◐ | S |
+| 1.25 | Per-profile turn sensitivity for each speech model (OpenAI eagerness, Gemini activity detection, Nova turn detection) | ◐ | S |
 
 ### Phase 2: Keypad, routing and handoff
 

@@ -6,6 +6,7 @@ Rules the caller's experience depends on live here in code, not in the prompt:
   * no transfer until the caller is verified or has used up their attempts (the Row 2A path)
 """
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -267,6 +268,29 @@ async def verify_caller_id(participant, registry_file: str = "") -> tuple[bool, 
     return bool(candidates), False
 
 
+def filler_delay(state: "CallState | None" = None) -> float:
+    """Seconds a slow step runs before the filler line: environment variable, then profile, then 2.5."""
+    if os.getenv("FILLER_DELAY_SECONDS", "").strip():
+        return float(os.environ["FILLER_DELAY_SECONDS"])
+    profile = getattr(state, "profile", None)
+    return float(profile.limits.filler_delay_s) if profile is not None else 2.5
+
+
+def slow_step(ctx, state: "CallState | None" = None):
+    """Async context manager for a step that may take a while: after `filler_delay` of quiet it says one
+    short line (once), using the framework's `RunContext.with_filler`. Without that support it does nothing."""
+    with_filler = getattr(ctx, "with_filler", None)
+    session = getattr(ctx, "session", None)
+    if with_filler is None or session is None:
+        return contextlib.nullcontext()
+    import prompt  # imported here: prompt imports business_profile, which imports this module
+
+    def say(_step: int):
+        return session.generate_reply(instructions=prompt.say_exactly(prompt.TOOL_FILLER_LINE), tool_choice="none")
+
+    return with_filler(say, delay=filler_delay(state), interval=None, max_steps=1)
+
+
 @function_tool
 async def get_registered_phone_numbers(ctx: RunContext, phone_number: str) -> str:
     """Check the phone number the caller said. Returns 'valid', 'invalid' (ask once more),
@@ -277,7 +301,8 @@ async def get_registered_phone_numbers(ctx: RunContext, phone_number: str) -> st
     if state.attempts >= state.max_attempts:
         return "no_attempts_left"
     state.attempts += 1
-    ok = await is_registered(phone_number, _registry_file(state))
+    async with slow_step(ctx, state):
+        ok = await is_registered(phone_number, _registry_file(state))
     logger.info("[get_registered_phone_numbers] attempt=%d valid=%s", state.attempts, ok)
     if ok:
         state.verified, state.verified_by = True, "spoken_number"

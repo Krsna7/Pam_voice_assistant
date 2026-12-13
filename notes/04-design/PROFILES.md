@@ -58,8 +58,8 @@ flowchart TD
 | `fallback_route` | Where the call goes if the model fails or the call runs too long. Must be a transfer target |
 | `flow`, `entry_verified`, `entry_unverified` | The conversation as rows (below) |
 | `glossary` | `term`, `say_as` (pronunciation), `note` |
-| `limits` | `max_call_seconds`, `silence_timeout_s`, `silence_reprompts`, `hold_seconds`, `max_phone_attempts`. An environment variable of the same purpose (for example `MAX_CALL_SECONDS`) overrides it |
-| `turns` | `protect_opening`, `interruption_min_duration_s`, `interruption_min_words`. **Planned** (1.25): a sensitivity per speech model, for example OpenAI eagerness `low`, `medium`, `high`, and the Gemini activity-detection sensitivity. Not in the schema yet |
+| `limits` | `max_call_seconds`, `silence_timeout_s`, `silence_reprompts`, `hold_seconds`, `max_phone_attempts`, `filler_delay_s` (how long a slow lookup runs before a short filler line). An environment variable of the same purpose (for example `MAX_CALL_SECONDS`) overrides it |
+| `turns` | `protect_opening`, `interruption_min_duration_s`, `interruption_min_words`, and optional sensitivity per speech model: `openai_eagerness` (`auto`, `low`, `medium`, `high`), `gemini_start_sensitivity` and `gemini_end_sensitivity` (`low`, `high`), `gemini_silence_ms` (0 to 5000), `nova_turn_detection` (`low`, `medium`, `high`). Empty keeps the provider's default. `gpt-live` has no such setting |
 | `extra_rules` | Extra lines added to the prompt for this business |
 
 ## The flow

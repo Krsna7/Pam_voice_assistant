@@ -37,8 +37,8 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 1.18 | Voicemail and message taking, saved before confirming | ❌ | AIReceptionist | M |
 | 1.19 | Business hours, holidays, after-hours routing | ✅ | AIReceptionist | M |
 | 1.20 | Noise cancellation on phone audio (today the general model; see 1.24) | ✅ | own, LiveKit noise-cancellation plugin | M |
-| 1.24 | Selectable noise-cancellation model per call (the telephony model for phone callers, off, or a general one) and a startup check that it works on the server in use (self-hosted or LiveKit Cloud) | ❌ | own, LiveKit noise-cancellation plugin | S |
-| 1.25 | Per-profile turn sensitivity for each speech model (OpenAI eagerness, Gemini activity detection, Nova turn detection) | ❌ | own, LiveKit realtime plugins | S |
+| 1.24 | Selectable noise-cancellation model per call (the telephony model for phone callers, off, or a general one) and a startup check that it works on the server in use (self-hosted or LiveKit Cloud) | ◐ | own, LiveKit noise-cancellation plugin | S |
+| 1.25 | Per-profile turn sensitivity for each speech model (OpenAI eagerness, Gemini activity detection, Nova turn detection) | ◐ | own, LiveKit realtime plugins | S |
 | 1.21 | Tunable barge-in and turn-taking for phone audio | ❌ | LiveKit interruption detector, SmartCall, AgentLine, Patter, Bolna | S |
 | 1.22 | Language detection and switching | ◐ | Bolna, Dograh | S |
 | 1.23 | Echo cancellation and bystander-voice filtering | ❌ | SmartCall | C |
@@ -276,7 +276,7 @@ Today the agent only routes. These are the tasks it would complete without a hum
 | 17.6 | Intent routing without numbered menus, with named-staff requests | ◐ (fixed Row 3 routing) | 3CX posting | S |
 | 17.7 | Greeting audio cached and short; barge-in off for the first seconds | ◐ | Dograh data | M |
 | 17.8 | Latency budget with monitoring (alert above about 1.8 s) | ❌ | Loquent, VoiceFleet | M |
-| 17.9 | Filler line or pre-recorded clip while a slow tool runs | ❌ | LiveKit `RunContext.with_filler` | S |
+| 17.9 | Filler line or pre-recorded clip while a slow tool runs | ◐ | LiveKit `RunContext.with_filler` | S |
 | 17.10 | Custom speech vocabulary for the business (names, products, terms) and a "transcripts may contain errors" prompt rule | ◐ | Dograh data | S |
 | 17.11 | Graduated silence handling (filler, "still there?", offer a choice, then close) | ◐ (one reprompt then hang up) | Dograh data | S |
 | 17.12 | Wording audit: no reflexive "anything else?", no menu-style capability lists | ❌ | Loquent | S |
@@ -432,8 +432,8 @@ What makes calls feel like real conversation: opening, turn-taking, repair, spee
 | Status | Features |
 |---|---|
 | ✅ built | 41 |
-| ◐ partial | 29 |
-| ❌ not started | 235 |
+| ◐ partial | 32 |
+| ❌ not started | 232 |
 | **Total** | **305** |
 
 Must-have (M) not yet built: filter the tables above for Tier = M and Status = ❌ or ◐. Sections 11 to 15 add the most must-haves.

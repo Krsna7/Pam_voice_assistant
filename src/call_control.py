@@ -118,6 +118,9 @@ class CallController:
 
     def _on_user_state(self, ev) -> None:
         if ev.new_state == "away":
+            # LiveKit only reports "away" when the agent is quiet too; if it is not, wait for the next report
+            if getattr(self.session, "agent_state", "listening") in ("speaking", "thinking"):
+                return
             if not self._busy() and (self._silence_task is None or self._silence_task.done()):
                 self._silence_task = asyncio.create_task(self._handle_silence())
         elif ev.new_state == "speaking":

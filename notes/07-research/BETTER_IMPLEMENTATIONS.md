@@ -65,6 +65,8 @@ Checked 2026-12-13 against the installed `livekit-plugins-noise-cancellation 0.2
 | **1.8 Cold transfer** | SIP REFER with timeout | Already planned in phase 2: `WarmTransferTask` (briefing, hold audio, ringing timeout) | W | Planned |
 | **6.4 Log masking** | Summary omits numbers | Patter's `log_sanitize.py` (MIT) adds masking for anything logged by libraries too (phase 4) | L | Planned |
 
+**Status (2026-12-13):** the `NOISE_MODEL` setting, per-profile turn sensitivity, the filler on `with_filler` and the silence guard are built and tested offline (see [PROGRESS](../03-plan/PROGRESS.md)). The default model is unchanged until a live comparison; the self-hosted check is still open. `env.example` already says BVC needs LiveKit Cloud.
+
 **Plain answer on noise cancellation:** yes, there is a better setting for our case (`BVCTelephony`), there is one open-source alternative with a cost (DeepFilterNet), and there is one open question that could matter more than either: whether the current plugin works on our self-hosted server at all.
 
 ## Related

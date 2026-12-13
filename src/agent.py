@@ -63,6 +63,33 @@ def _voice(state: CallState | None, field: str, env: str, default: str) -> str:
     return chosen or os.getenv(env, default)
 
 
+def turn_options(name: str, state: CallState | None) -> dict:
+    """Extra model arguments for how fast the caller's turn ends, from the profile (empty means provider default)."""
+    turns = getattr(getattr(state, "profile", None), "turns", None)
+    if turns is None:
+        return {}
+    if name == "openai" and turns.openai_eagerness:
+        from openai.types.realtime.realtime_audio_input_turn_detection import SemanticVad
+
+        return {"turn_detection": SemanticVad(
+            type="semantic_vad", eagerness=turns.openai_eagerness, create_response=True, interrupt_response=True)}
+    if name == "gemini" and (turns.gemini_start_sensitivity or turns.gemini_end_sensitivity or turns.gemini_silence_ms):
+        from google.genai import types
+
+        detection = {}
+        if turns.gemini_start_sensitivity:
+            detection["start_of_speech_sensitivity"] = getattr(
+                types.StartSensitivity, f"START_SENSITIVITY_{turns.gemini_start_sensitivity.upper()}")
+        if turns.gemini_end_sensitivity:
+            detection["end_of_speech_sensitivity"] = getattr(
+                types.EndSensitivity, f"END_SENSITIVITY_{turns.gemini_end_sensitivity.upper()}")
+        if turns.gemini_silence_ms:
+            detection["silence_duration_ms"] = turns.gemini_silence_ms
+        return {"realtime_input_config": types.RealtimeInputConfig(
+            automatic_activity_detection=types.AutomaticActivityDetection(**detection))}
+    return {}
+
+
 def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
     # LiveKit marks the caller "away" after this many quiet seconds; CallController reacts to it.
     common = {"user_away_timeout": silence_timeout(userdata)}
@@ -92,6 +119,7 @@ def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
                 voice=_voice(userdata, "openai_voice", "OPENAI_VOICE", "alloy"),
                 modalities=["audio"],
                 api_key=key,
+                **turn_options("openai", userdata),
             ),
         )
 
@@ -119,6 +147,7 @@ def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
                 model=os.getenv("GEMINI_MODEL", "gemini-3.8-live"),
                 voice=_voice(userdata, "gemini_voice", "GEMINI_VOICE", "Puck"),
                 api_key=os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or None,
+                **turn_options("gemini", userdata),
             ),
         )
 
@@ -137,19 +166,40 @@ def build_session(name: str, userdata: CallState | None = None) -> AgentSession:
         **common,
         llm=factory(
             voice=_voice(userdata, "nova_voice", "NOVA_VOICE_ID", "tiffany"),
-            turn_detection=os.getenv("NOVA_TURN_DETECTION", "MEDIUM").upper(),
+            turn_detection=(
+                getattr(getattr(getattr(userdata, "profile", None), "turns", None), "nova_turn_detection", "")
+                or os.getenv("NOVA_TURN_DETECTION", "MEDIUM")
+            ).upper(),
             generate_reply_timeout=float(os.getenv("NOVA_GENERATE_REPLY_TIMEOUT", "20")),
         ),
     )
 
 
+NOISE_MODELS = ("bvc", "bvc_telephony", "nc", "off")
+
+
+def noise_model() -> str:
+    """Which noise-cancellation model to use. `bvc` is the general voice model (the original default),
+    `bvc_telephony` is the model made for phone audio, `nc` is plain noise cancellation."""
+    if not _flag("NOISE_CANCELLATION"):
+        return "off"
+    value = os.getenv("NOISE_MODEL", "bvc").strip().lower()
+    if value not in NOISE_MODELS:
+        raise RuntimeError(f"NOISE_MODEL must be one of {NOISE_MODELS}, got {value!r}")
+    return value
+
+
 def build_room_options(name: str, participant_identity: str | None = None) -> room_io.RoomOptions:
     audio_in = None
-    if _flag("NOISE_CANCELLATION"):
+    model = noise_model()
+    if model != "off":
         try:
             from livekit.plugins import noise_cancellation
 
-            audio_in = room_io.AudioInputOptions(noise_cancellation=noise_cancellation.BVC())
+            options = {"bvc": noise_cancellation.BVC, "bvc_telephony": noise_cancellation.BVCTelephony,
+                       "nc": noise_cancellation.NC}[model]()
+            audio_in = room_io.AudioInputOptions(noise_cancellation=options)
+            logger.info("noise cancellation: %s", model)
         except Exception as exc:
             logger.warning("noise cancellation unavailable: %s", exc)
     if audio_in is None:

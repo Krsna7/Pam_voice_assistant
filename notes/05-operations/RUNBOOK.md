@@ -37,9 +37,10 @@ Each call ends with one log line `[call_summary] {...}`. It never contains phone
 
 ## Audio quality and noise cancellation
 
-- `NOISE_CANCELLATION=true` (default in `env.example`) loads the LiveKit noise-cancellation plugin with the general model. If the plugin cannot load, the worker logs `noise cancellation unavailable` and carries on without it.
+- `NOISE_CANCELLATION=true` (default in `env.example`) loads the LiveKit noise-cancellation plugin with the model named by `NOISE_MODEL` (`bvc` by default; also `bvc_telephony`, `nc`, `off`). The choice is logged at start (`noise cancellation: ...`). If the plugin cannot load, the worker logs `noise cancellation unavailable` and carries on without it.
 - **Not verified:** whether the plugin works against the self-hosted server in `docker-compose.yml`. A refusal at run time is not caught by that warning. Check it on a test call: set `NOISE_CANCELLATION=false`, call from a noisy place, then turn it on and compare.
-- **Planned** (1.24): `NOISE_MODEL`, with the telephony model for phone callers. This is not in the code yet. Compare models on real calls, not on a laptop.
+- To compare models: place the same noisy test call with `NOISE_MODEL=bvc`, then `bvc_telephony`, and listen to the recordings. Only then change the default. `env.example` notes that BVC needs LiveKit Cloud; that was not checked here.
+- Slow lookups: if the caller-number lookup takes longer than `FILLER_DELAY_SECONDS` (or the profile's `limits.filler_delay_s`), the assistant says "Let me check that." once.
 - Echo: nothing to configure on phone calls. A speakerphone caller who triggers false interruptions is a turn-taking problem (1.21, 1.25), not an audio-filter one.
 
 ## Live checks before relying on a new framework feature
