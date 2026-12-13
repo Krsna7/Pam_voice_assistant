@@ -264,9 +264,45 @@ class GlossaryEntry(_Model):
 
 
 class AfterHours(_Model):
-    mode: Literal["inform", "route"] = "inform"
+    mode: Literal["inform", "route", "message"] = "inform"  # message: offer to take a message (needs messages.enabled)
     route: str = ""  # transfer target used when mode is "route"
     line: str = ""  # extra sentence the model says after announcing the hours
+
+
+class Keypad(_Model):
+    """Phone keypad (DTMF). `menu` maps a digit to a transfer target; the same checks as a spoken request apply."""
+
+    menu: dict[str, str] = Field(default_factory=dict)  # "1" -> "billing"
+    number_entry: bool = False  # while the caller is being verified, digits are their phone number (end with #)
+    debounce_s: float = Field(default=0.1, ge=0)  # a key repeated inside this time is a duplicate event, counted once
+    entry_timeout_s: float = Field(default=4.0, gt=0)  # a number entry ends after this much quiet
+    max_digits: int = Field(default=15, ge=1, le=20)
+
+    @field_validator("menu")
+    @classmethod
+    def _digits(cls, value):
+        for key in value:
+            if key not in set("0123456789*#") or len(key) != 1:
+                raise ValueError(f"keypad menu key {key!r} must be one of 0-9, * or #")
+        return value
+
+
+class Messages(_Model):
+    """Taking a message when no one can help right now."""
+
+    enabled: bool = False
+    ask_line: str = ""  # optional: the line the assistant uses to offer a message
+
+
+class Escalation(_Model):
+    """When the assistant stops trying and gets a person: decided in code from what the caller says."""
+
+    route: str = ""  # transfer target; default is fallback_route
+    on_human_request: bool = True  # "let me talk to a person"
+    on_anger: bool = True
+    confused_limit: int = Field(default=2, ge=0)  # this many confused turns in a row; 0 turns it off
+    sensitive_terms: list[str] = Field(default_factory=list)  # phrases that always go to a person
+    line: str = "Let me connect you with someone who can help."
 
 
 class Limits(_Model):
@@ -313,6 +349,9 @@ class BusinessProfile(_Model):
     entry_unverified: str = ""  # first row when the caller still has to be verified
     glossary: list[GlossaryEntry] = Field(default_factory=list)
     limits: Limits = Field(default_factory=Limits)
+    keypad: Keypad = Field(default_factory=Keypad)
+    messages: Messages = Field(default_factory=Messages)
+    escalation: Escalation = Field(default_factory=Escalation)
     turns: Turns = Field(default_factory=Turns)
     extra_rules: list[str] = Field(default_factory=list)  # business-specific prompt lines
 
@@ -324,6 +363,13 @@ class BusinessProfile(_Model):
             raise ValueError(f"fallback_route {self.fallback_route!r} is not a transfer target")
         if self.after_hours.mode == "route" and self.after_hours.route not in routes:
             raise ValueError("after_hours.route must be a transfer target")
+        if self.after_hours.mode == "message" and not self.messages.enabled:
+            raise ValueError("after_hours.mode 'message' needs messages.enabled")
+        for digit, route in self.keypad.menu.items():
+            if route not in routes:
+                raise ValueError(f"keypad key {digit!r}: unknown transfer target {route!r}")
+        if self.escalation.route and self.escalation.route not in routes:
+            raise ValueError("escalation.route must be a transfer target")
         for row in self.flow:
             for rule in row.rules:
                 if rule.transfer and rule.transfer not in routes:

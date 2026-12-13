@@ -1,0 +1,64 @@
+"""Decide in code when the caller needs a person (features 14.4, 17.13).
+
+Reads what the caller said and flags four things: they asked for a person, they are angry, they are
+confused by the assistant, or they used a phrase the business marks as sensitive. It errs toward doing
+nothing: patterns are short and specific, and English only for now (the other languages come with their packs).
+"""
+from __future__ import annotations
+
+import re
+
+HUMAN_REQUEST = "human_request"
+ANGER = "anger"
+CONFUSION = "confusion"
+SENSITIVE = "sensitive"
+
+_PEOPLE = r"(?:person|human|representative|rep|manager|supervisor|operator)"
+_HUMAN_RE = re.compile(
+    rf"\b(?:(?:talk|speak|get|connect|transfer|put)(?: me)?(?: to| with| through to)?(?: a| an| the)?"
+    rf"(?: real| live| actual)? {_PEOPLE}|(?:real|live|actual) (?:person|human)|"
+    rf"i (?:want|need) (?:a|an|the)(?: real| live)? {_PEOPLE}|(?:a|an) {_PEOPLE} please)\b"
+)
+_BARE_RE = re.compile(rf"^(?:{_PEOPLE}|agent)$")
+_ANGER_RE = re.compile(
+    r"\b(?:ridiculous|useless|unacceptable|pathetic|stupid|idiot|worst|terrible|fed up|sick of|"
+    r"waste of (?:my )?time|not helping|bullshit|crap|damn|f+u+c+k\w*|shit\w*)\b"
+)
+_CONFUSED_RE = re.compile(
+    r"\b(?:i don'?t understand|what do you mean|that'?s not what i (?:asked|said|meant)|not what i asked|"
+    r"you'?re not (?:listening|understanding)|you didn'?t (?:understand|listen)|that makes no sense|no no+)\b"
+)
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z' ]", " ", str(text or "").lower())).strip()
+
+
+def classify(text: str, sensitive_terms=()) -> set[str]:
+    words = _norm(text)
+    if not words:
+        return set()
+    flags = set()
+    if _HUMAN_RE.search(words) or _BARE_RE.match(words):
+        flags.add(HUMAN_REQUEST)
+    if _ANGER_RE.search(words):
+        flags.add(ANGER)
+    if _CONFUSED_RE.search(words):
+        flags.add(CONFUSION)
+    padded = f" {words} "
+    if any(f" {_norm(t)} " in padded for t in sensitive_terms if _norm(t)):
+        flags.add(SENSITIVE)
+    return flags
+
+
+def decide(flags: set[str], confused_streak: int, rules) -> str:
+    """The reason to escalate now, or "" to carry on. `rules` is the profile's Escalation."""
+    if SENSITIVE in flags:
+        return "sensitive"
+    if HUMAN_REQUEST in flags and rules.on_human_request:
+        return "requested"
+    if ANGER in flags and rules.on_anger:
+        return "frustrated"
+    if rules.confused_limit and confused_streak >= rules.confused_limit:
+        return "failed_twice"
+    return ""

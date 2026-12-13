@@ -145,13 +145,15 @@ P=[
 # Status line shown under a phase heading (hand-maintained; PROGRESS.md is the record).
 STATUS={
  "0":"built and verified offline; the all-provider live eval run and a secrets manager remain. See `PROGRESS.md`.",
+ "2":"first slice built and verified offline: one router for speech, keypad and escalation, keypad menu and number entry, message taking, handoff records and reasons, the transfer allow-list, escalation rules. Not built: warm transfer, transfer-then-resume, hold music, overflow, VIP and presence-aware routing, voicemail transcription, multi-level menus, second-model fallback, end-call in any language. See `PROGRESS.md`.",
  "1":"built and verified offline, except cached greeting audio, pre-recorded lines, speech-vocabulary boosting and filler beyond the caller-number lookup. Behaviour with real models is not measured. See `PROGRESS.md`.",
 }
+# (Phase 2 status is added below.)
 # Pointers to better implementations (see 07-research/BETTER_IMPLEMENTATIONS.md), shown first in Build notes.
 BI="**Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** "
 EXTRA={
  "1":BI+"done offline: `with_filler` for the caller-number lookup (17.9), the `NOISE_MODEL` setting (1.24), per-profile turn sensitivity (1.25) and the silence guard. Still to do live: A/B `bvc` against `bvc_telephony` on calls, check noise cancellation on a self-hosted server, choose sensitivity values, check backchannel and echo handling per provider (section 5).",
- "2":BI+"use `GetDtmfTask` for keypad entry (2.4) instead of Bolna's accumulator; add `EndCallTool` so goodbye works in any language, keeping our code guard; save before the farewell (1.18).",
+ "2":BI+"keypad entry (2.4) is our own small accumulator in code, not the framework's `GetDtmfTask` (that task needs the model and is beta; revisit after live tests); add `EndCallTool` so goodbye works in any language, keeping our code guard; save before the farewell (1.18).",
  "5":BI+"the MIT Hiberius repo has the Google Calendar rules (free/busy, lead time, step, buffer, max days) and encrypted token storage; use LiveKit's `Calendar` protocol and `FakeCalendar` for the interface. This replaces the AGPL AIReceptionist as the main reference.",
  "6":BI+"`ToolSearchToolset` only if a pack has about 15 or more tools; never as the only route to a gated tool.",
  "7":BI+"use the framework's answering-machine detection; Dograh's patterns become a test corpus.",

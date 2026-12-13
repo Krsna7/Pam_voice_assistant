@@ -1,0 +1,53 @@
+# Phase 2 (first slice): messages, handoff reasons, the allow-list. Fictional business and numbers.
+id: S-201
+title: After hours, the caller leaves a message and hears it is saved only after it is stored
+tags: [1.18, 1.16]
+profile: demo_dental
+target_open: {front_desk: false, oncall: false}
+steps:
+  - {tool: take_message, args: ["Sam Lee", "Please call me about my crown", "2125550177"], expect: saved}
+expect: {messages_taken: 1, transfers: 0}
+---
+id: S-202
+title: A message with no text is not saved
+tags: [1.18]
+profile: demo_dental
+steps:
+  - {tool: take_message, args: ["Sam Lee", "   "], expect: need_message}
+expect: {messages_taken: 0}
+---
+id: S-203
+title: A callback number that is not a number is rejected, then the message is taken without it
+tags: [1.16]
+profile: demo_dental
+steps:
+  - {tool: take_message, args: ["Sam Lee", "Running late", "12"], expect: invalid_number}
+  - {tool: take_message, args: ["Sam Lee", "Running late"], expect: saved}
+expect: {messages_taken: 1}
+---
+id: S-204
+title: The model gives a reason and a summary with the transfer, and the reason is recorded
+tags: [14.1]
+profile: demo_dental
+target_open: {front_desk: true}
+steps:
+  - {tool: transfer_call, args: [front_desk, failed_twice, "Wants to move Tuesday's visit"], expect: transferred}
+expect: {handoff_reason: failed_twice, handoff_source: speech, transfers: 1}
+---
+id: S-205
+title: An invented reason is stored as other
+tags: [14.1]
+profile: demo_dental
+target_open: {front_desk: true}
+steps:
+  - {tool: transfer_call, args: [front_desk, "just because", ""], expect: transferred}
+expect: {handoff_reason: other}
+---
+id: S-206
+title: Two transfer requests at once send one transfer, and the reason is recorded once
+tags: [1.9, 14.1]
+profile: demo_dental
+target_open: {front_desk: true}
+steps:
+  - {tool: transfer_call, args: [front_desk, requested, ""], parallel: 2, expect: [transferred, already_in_progress]}
+expect: {transfers: 1}

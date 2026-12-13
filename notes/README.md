@@ -38,7 +38,7 @@ Phases 0 and 1 are built and pass the offline tests (239). Nothing has been run 
 | How does a call flow through the code, and who decides what? | [ARCHITECTURE](04-design/ARCHITECTURE.md) |
 | How do I add or change a business? | [PROFILES](04-design/PROFILES.md) |
 | How do I run it, test it, read a call summary, debug a call? | [RUNBOOK](05-operations/RUNBOOK.md) |
-| Why was it built this way? | [0001 profiles are YAML](04-design/decisions/0001-profiles-are-yaml-data.md), [0002 code decides](04-design/decisions/0002-code-decides-the-model-speaks.md), [0003 E.164 numbers](04-design/decisions/0003-phone-numbers-are-e164.md), [0004 hold and goodbye](04-design/decisions/0004-hold-and-goodbye-are-handled-in-code.md), [0005 framework first](04-design/decisions/0005-use-the-framework-before-our-own-code.md) |
+| Why was it built this way? | [0001 profiles are YAML](04-design/decisions/0001-profiles-are-yaml-data.md), [0002 code decides](04-design/decisions/0002-code-decides-the-model-speaks.md), [0003 E.164 numbers](04-design/decisions/0003-phone-numbers-are-e164.md), [0004 hold and goodbye](04-design/decisions/0004-hold-and-goodbye-are-handled-in-code.md), [0005 framework first](04-design/decisions/0005-use-the-framework-before-our-own-code.md), [0006 keypad and escalation](04-design/decisions/0006-keypad-and-escalation-are-decided-in-code.md) |
 | What features exist or are planned (about 300, with IDs)? | [FEATURES](02-product/FEATURES.md) |
 | In what order, and what must be true before the next phase? | [BUILD_PLAN](03-plan/BUILD_PLAN.md) |
 | What does each industry need? | [INDUSTRY_CATALOG](02-product/INDUSTRY_CATALOG.md) |

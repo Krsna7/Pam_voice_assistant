@@ -30,12 +30,18 @@ TOOLS = {
     "get_registered_phone_numbers": tools.get_registered_phone_numbers,
     "transfer_call": tools.transfer_call,
     "service_info": tools.service_info,
+    "take_message": tools.take_message,
     "business_hours": tools.business_hours,
     "transfer_to_pts": tools.transfer_to_pts,
     "transfer_to_tso": tools.transfer_to_tso,
     "transfer_to_billing": tools.transfer_to_billing,
 }
+import tempfile  # noqa: E402
+
+_STORE = tempfile.mkdtemp(prefix="voice-agent-eval-")
 DEFAULT_ENV = {
+    "MESSAGES_DIR": _STORE + "/messages",
+    "HANDOFFS_DIR": _STORE + "/handoffs",
     "REGISTERED_NUMBERS_FILE": "data/registered_numbers.sample.csv",
     "TRANSFER_TO_PTS": "+15550000001",
     "TRANSFER_TO_TSO": "+15550000002",

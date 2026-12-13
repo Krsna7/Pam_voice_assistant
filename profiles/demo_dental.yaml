@@ -36,7 +36,7 @@ hours:
 after_hours:
   mode: route
   route: oncall
-  line: "Only offer the on-call dentist for pain, swelling, bleeding or a broken tooth."
+  line: "Only offer the on-call dentist for pain, swelling, bleeding or a broken tooth. For anything else, offer to take a message."
 locations:
   - id: main
     name: Downtown office
@@ -64,6 +64,12 @@ transfer_targets:
     direct: "212-555-0151"
     announce: "One moment while I connect you with the on-call dentist. If we get disconnected, call 212-555-0151."
 fallback_route: front_desk
+keypad:
+  menu: {"1": front_desk}
+messages:
+  enabled: true
+escalation:
+  route: front_desk
 services:
   - {id: cleaning, name: Teeth cleaning, aliases: [cleaning, hygiene visit], duration_min: 60, price: "$120"}
   - {id: exam, name: New patient exam, aliases: [checkup, first visit], duration_min: 75, price: "$95", prerequisites: "Bring photo ID and insurance card."}

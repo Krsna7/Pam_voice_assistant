@@ -26,6 +26,9 @@ One runtime, many businesses. A call is answered by a LiveKit worker; which busi
 | Is the business open; when does it open next | Code | `business_profile.open_status`, `describe_next_open` |
 | Price, duration and preparation for a service | Code | `tools.service_info` |
 | Silence check-ins, hang-up, call-length limit, model-failure handoff | Code | `call_control.CallController` |
+| What a keypad digit means (menu key or phone-number entry) | Code | `keypad.Keypad` |
+| When the caller needs a person (asked, angry, confused twice, sensitive phrase) | Code | `escalation.classify` and `CallController.escalate` |
+| Which numbers may be dialed | Code | `tools.transfer_allowed` (the profile's targets only) |
 | "Hold on" pauses the timers; "bye" ends the call | Code | `CallController._on_transcript` |
 | What to say, how to phrase it, which question to ask next | The model | prompt rendered from the profile |
 
@@ -39,14 +42,17 @@ The model is told the results of the code's decisions. It is never asked to work
 | `src/business_profile.py` | Profile schema, validation, loader, hours engine, dialed-number lookup |
 | `src/prompt.py` | Renders the instructions and the opening line from a profile |
 | `src/tools.py` | `CallState`, phone normalisation, verification, transfer, hours and service tools |
-| `src/call_control.py` | Silence, hold, goodbye, call limit, model-error recovery, fallback transfer, call summary |
+| `src/call_control.py` | Silence, hold, goodbye, escalation, call limit, model-error recovery, fallback transfer, call summary |
+| `src/keypad.py` | Keypad presses: debounce, menu keys, phone-number entry |
+| `src/escalation.py` | Reads what the caller says for a request for a person, anger, confusion, sensitive phrases |
+| `src/messages.py` | Local stores for taken messages and handoff records |
 | `backend/main.py` | Optional customer lookup and case API |
 | `profiles/*.yaml` | One file per business |
 | `evals/` | Offline scenario runner and scenarios |
 | `tests/` | Offline test suite |
 
 ## Per-call state
-`CallState` (in `tools.py`) is the session's userdata. It holds the profile, tenant id, verification result, attempts, route, transfer result and reason, hold and silence counters, and the end reason. Tools receive it through the run context. A tool that finds no state treats the call as unverified.
+`CallState` (in `tools.py`) is the session's userdata. It holds the profile, tenant id, verification result, attempts, route, transfer result and reason, hold and silence counters, keypad and message counters, the handoff reason and source, the escalation reason, and the end reason. Tools receive it through the run context. A tool that finds no state treats the call as unverified.
 
 ## Multi-tenant
 Every call carries a `tenant_id` (default: the profile id). It is in the call summary. Each profile can point to its own caller registry file; a tenant with its own file never queries the shared backend. A customer data store keyed by tenant comes with the action layer (Phase 4).
@@ -107,7 +113,7 @@ flowchart TD
 ```
 
 ### Can this caller be transferred?
-This is the order of the checks in `tools._transfer`. The model cannot skip any of them.
+This is the order of the checks in `tools._transfer`, the one router. A spoken request, a keypad press and an escalation all pass through it, so none can skip a check. Before the request, a handoff record (route, reason, short summary, verified or not) is saved, and the SIP request carries an `X-Handoff-Reason` header. The destination must also be one of the profile's own transfer targets (the allow-list).
 ```mermaid
 flowchart TD
     A["Model calls transfer_call(route)"] --> B{"Route exists in the profile?"}
@@ -124,6 +130,25 @@ flowchart TD
     H -- yes --> OK["transferred, call ends"]
     H -- no --> X5["error, reason saved in transfer_detail, retry allowed"]
 ```
+
+### Keypad, speech and escalation share one router
+```mermaid
+flowchart TD
+    S["Spoken request: model calls transfer_call"] --> R["tools._transfer: the router"]
+    K["Keypad menu key"] --> KC["Keypad: debounce, SIP caller only, not during a transfer"]
+    KC --> CR["CallController.route"]
+    CR --> R
+    E["Caller asks for a person, is angry, confused twice, or says a sensitive phrase"] --> ES["CallController.escalate"]
+    ES --> V{"Verified, or attempts used?"}
+    V -- no --> W["Wait: tell the model to finish verification, then connect"]
+    W --> ES
+    V -- yes --> O{"Target open?"}
+    O -- no --> AH["After-hours target if open, else tell the caller no one is available"]
+    O -- yes --> CR
+    AH --> CR
+    R --> H["Save handoff record, then SIP transfer with reason header"]
+```
+A digit means a phone-number entry while the business still has to verify the caller and `keypad.number_entry` is on; otherwise it is a menu key.
 
 ### Silence, hold and goodbye
 ```mermaid
@@ -200,7 +225,7 @@ Sources and licences are in [BETTER_IMPLEMENTATIONS](../07-research/BETTER_IMPLE
 - **Model failover.** A second speech model can be tried before a human handoff, through the framework's fallback adapter (1.13).
 
 ## What is not built yet
-Keypad input and routing (Phase 2), knowledge and conversation intelligence (3), the action layer and connectors (4), booking (5). See `notes/03-plan/BUILD_PLAN.md`.
+Warm transfer, transfer-then-resume, hold music, presence-aware and VIP routing, voicemail transcription (the rest of Phase 2), knowledge and conversation intelligence (3), the action layer and connectors (4), booking (5). See `notes/03-plan/BUILD_PLAN.md`.
 
 ## Related
 [PROFILES](PROFILES.md) (the file that drives all of this) · [RUNBOOK](../05-operations/RUNBOOK.md) (running and debugging it) · [PROGRESS](../03-plan/PROGRESS.md) (what is built) · [BUILD_PLAN](../03-plan/BUILD_PLAN.md) (what comes next) · [0001](decisions/0001-profiles-are-yaml-data.md) · [0002](decisions/0002-code-decides-the-model-speaks.md) · [0003](decisions/0003-phone-numbers-are-e164.md) · [0004](decisions/0004-hold-and-goodbye-are-handled-in-code.md) · [DESIGN_INDEX](DESIGN_INDEX.md)

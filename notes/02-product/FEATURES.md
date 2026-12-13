@@ -32,9 +32,9 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 1.13 | Second-model fallback before transferring | ❌ | LiveKit fallback adapter, Patter, Dograh | S |
 | 1.14 | Warm transfer (hold, brief the human, bridge) | ❌ | LiveKit WarmTransferTask, Patter, Dograh | S |
 | 1.15 | Transfer-then-resume (AI takes the caller back) | ❌ | SmartCall | C |
-| 1.16 | Callback request when no human is available | ❌ | own | S |
+| 1.16 | Callback request when no human is available | ◐ | own | S |
 | 1.17 | Queue and hold music while waiting | ❌ | Dograh | C |
-| 1.18 | Voicemail and message taking, saved before confirming | ❌ | AIReceptionist | M |
+| 1.18 | Voicemail and message taking, saved before confirming | ◐ | AIReceptionist | M |
 | 1.19 | Business hours, holidays, after-hours routing | ✅ | AIReceptionist | M |
 | 1.20 | Noise cancellation on phone audio (today the general model; see 1.24) | ✅ | own, LiveKit noise-cancellation plugin | M |
 | 1.24 | Selectable noise-cancellation model per call (the telephony model for phone callers, off, or a general one) and a startup check that it works on the server in use (self-hosted or LiveKit Cloud) | ◐ | own, LiveKit noise-cancellation plugin | S |
@@ -48,10 +48,10 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
 | 2.1 | Scripted menu: verify, then route to PTS, TSO or billing | ✅ | own | M |
-| 2.2 | DTMF input (menu digits) | ❌ | AIReceptionist, Bolna, Vobiz | M |
-| 2.3 | One router shared by keypad and speech, with the verification gate | ❌ | Vobiz (idea), own | M |
-| 2.4 | Multi-digit keypad entry (account number, phone) with `#` and timeout | ❌ | LiveKit GetDtmfTask, Bolna | M |
-| 2.5 | Debounce and in-flight guard; log every press with an outcome | ❌ | AIReceptionist | M |
+| 2.2 | DTMF input (menu digits) | ✅ | AIReceptionist, Bolna, Vobiz | M |
+| 2.3 | One router shared by keypad and speech, with the verification gate | ✅ | Vobiz (idea), own | M |
+| 2.4 | Multi-digit keypad entry (account number, phone) with `#` and timeout | ✅ | own (the framework's `GetDtmfTask` needs the model and is beta), Bolna | M |
+| 2.5 | Debounce and in-flight guard; log every press with an outcome | ✅ | AIReceptionist | M |
 | 2.6 | Multi-level menus (sub-menus, back, repeat) | ❌ | LiveKit example, Vobiz | S |
 | 2.7 | Menu defined in config instead of the prompt | ✅ | AIReceptionist | S |
 | 2.8 | Send DTMF out to navigate another company's IVR | ❌ | Patter, AgentLine, Vobiz | C |
@@ -70,7 +70,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 3.7 | Step-up check for sensitive actions (PIN or SMS code) | ❌ | own | S |
 | 3.8 | PII and card-data masking in logs and model input | ❌ | mod_earshot (idea) | S |
 | 3.9 | Per-caller rate limit and spam-number blocking | ❌ | own | S |
-| 3.10 | Allow-list for any model-chosen transfer number | ❌ | Patter | C |
+| 3.10 | Allow-list for any model-chosen transfer number | ✅ | Patter | C |
 | 3.11 | SSRF guard for tool webhooks | ❌ | Patter | C |
 | 3.12 | Carrier webhook signature verification (if webhooks are added) | ❌ | Patter | C |
 | 3.13 | Secrets in a manager, key rotation | ◐ | own | S |
@@ -234,11 +234,11 @@ Today the agent only routes. These are the tasks it would complete without a hum
 
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
-| 14.1 | Reason code and short summary passed to the human agent | ❌ | Dograh transfer intro, Patter warm transfer | M |
+| 14.1 | Reason code and short summary passed to the human agent | ◐ | Dograh transfer intro, Patter warm transfer | M |
 | 14.2 | Screen pop: caller, verified status, what was already tried | ❌ | own | S |
 | 14.3 | Transcript attached to the ticket or case | ❌ | AIReceptionist | S |
-| 14.4 | Escalation rules: failed twice, frustrated, asked for a person, sensitive topic | ❌ | own | M |
-| 14.5 | Caller is not asked to repeat information after transfer | ❌ | own | M |
+| 14.4 | Escalation rules: failed twice, frustrated, asked for a person, sensitive topic | ✅ | own | M |
+| 14.5 | Caller is not asked to repeat information after transfer | ◐ | own | M |
 | 14.6 | Human can hand the call back to the assistant | ❌ | SmartCall resume | C |
 
 ## 15. Trust, safety and answer quality
@@ -280,7 +280,7 @@ Today the agent only routes. These are the tasks it would complete without a hum
 | 17.10 | Custom speech vocabulary for the business (names, products, terms) and a "transcripts may contain errors" prompt rule | ◐ | Dograh data | S |
 | 17.11 | Graduated silence handling (filler, "still there?", offer a choice, then close) | ◐ (one reprompt then hang up) | Dograh data | S |
 | 17.12 | Wording audit: no reflexive "anything else?", no menu-style capability lists | ❌ | Loquent | S |
-| 17.13 | Escalate after two confused exchanges; angry callers go to a human | ❌ | Loquent, forum summaries | M |
+| 17.13 | Escalate after two confused exchanges; angry callers go to a human | ✅ | Loquent, forum summaries | M |
 | 17.14 | Spam and robocall filtering | ❌ | VoiceFleet | S |
 | 17.15 | Shadow mode and staged rollout (percentage of calls, or hours of the day) | ❌ | forum summaries, Dograh | S |
 | 17.16 | Acceptance test pack a buyer can run (scripted calls, routing accuracy, latency, outage drill) | ❌ | 3CX posting | M |
@@ -431,9 +431,9 @@ What makes calls feel like real conversation: opening, turn-taking, repair, spee
 ## Counts
 | Status | Features |
 |---|---|
-| ✅ built | 41 |
-| ◐ partial | 32 |
-| ❌ not started | 232 |
+| ✅ built | 48 |
+| ◐ partial | 36 |
+| ❌ not started | 221 |
 | **Total** | **305** |
 
 Must-have (M) not yet built: filter the tables above for Tier = M and Status = ❌ or ◐. Sections 11 to 15 add the most must-haves.

@@ -17,6 +17,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import messages
 from livekit import api, rtc
 from livekit.agents import RunContext, function_tool, get_job_context
 from livekit.protocol.sip import TransferSIPParticipantRequest
@@ -57,6 +58,13 @@ class CallState:
     hold_until: float = 0.0  # monotonic time until which "hold on" pauses the silence timers
     caller_goodbye: bool = False
     holds: int = 0  # times the caller asked to hold
+    keypad_presses: int = 0  # accepted key presses (never the digits)
+    messages_taken: int = 0
+    escalation_reason: str = ""  # why code sent the caller to a person: requested | frustrated | failed_twice | sensitive
+    escalation_pending: str = ""  # an escalation waiting for verification to finish
+    confused_streak: int = 0  # caller turns in a row that said the assistant did not understand
+    handoff_reason: str = ""
+    handoff_source: str = ""  # speech | keypad | escalation
 
     def may_route(self) -> bool:
         return (not self.verification_required) or self.verified or self.attempts >= self.max_attempts
@@ -296,13 +304,18 @@ async def get_registered_phone_numbers(ctx: RunContext, phone_number: str) -> st
     """Check the phone number the caller said. Returns 'valid', 'invalid' (ask once more),
     or 'invalid_final' / 'no_attempts_left' (stop asking, go to Row 2A)."""
     state = _state(ctx)
+    async with slow_step(ctx, state):
+        return await check_spoken_number(state, phone_number)
+
+
+async def check_spoken_number(state: CallState, phone_number: str) -> str:
+    """Check a number the caller gave by voice or keypad. Uses one of the spoken-number attempts."""
     if state.verified:
         return "valid"
     if state.attempts >= state.max_attempts:
         return "no_attempts_left"
     state.attempts += 1
-    async with slow_step(ctx, state):
-        ok = await is_registered(phone_number, _registry_file(state))
+    ok = await is_registered(phone_number, _registry_file(state))
     logger.info("[get_registered_phone_numbers] attempt=%d valid=%s", state.attempts, ok)
     if ok:
         state.verified, state.verified_by = True, "spoken_number"
@@ -335,7 +348,16 @@ def transfer_api_timeout() -> float:
     return float(os.getenv("TRANSFER_API_TIMEOUT", "10"))
 
 
-async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=None, state=None) -> str:
+def transfer_allowed(destination: str, state: "CallState | None") -> bool:
+    """Allow-list (3.10): only a number that belongs to one of the business profile's transfer targets may be dialed."""
+    profile = getattr(state, "profile", None)
+    if profile is None:
+        return True
+    allowed = {normalize_transfer_target(t.resolved_number()) for t in profile.transfer_targets.values()}
+    return destination in allowed
+
+
+async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=None, state=None, headers=None) -> str:
     """Blind-transfer the SIP caller. `before` runs only once the transfer can actually happen.
     Used by the transfer tools and, with no model involved, by the call-control fallbacks.
 
@@ -353,6 +375,9 @@ async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=Non
     if not destination:
         logger.error("[%s] no transfer target configured", label)
         return fail("error", "no_target")
+    if not transfer_allowed(destination, state):
+        logger.error("[%s] destination is not in the profile's transfer targets", label)
+        return fail("error", "not_allowed")
     job_ctx = job_ctx or get_job_context()
     if job_ctx is None:
         return fail("error", "no_job_context")
@@ -366,6 +391,7 @@ async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=Non
         participant_identity=sip.identity,
         room_name=job_ctx.room.name,
         transfer_to=destination,
+        headers=headers or {},
     )
     try:
         # Without a timeout a slow LiveKit API would leave the caller in silence mid-transfer.
@@ -395,9 +421,11 @@ async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=Non
         return fail("error", "error")
 
 
-async def _transfer(ctx: RunContext | None, route: str) -> str:
+async def _transfer(ctx: RunContext | None, route: str, *, state: CallState | None = None, source: str = "speech",
+                    reason: str = "", summary: str = "") -> str:
+    """The one router: spoken requests, keypad presses and escalations all pass through these checks."""
     label = f"transfer_to_{route}"
-    state = _state(ctx)
+    state = state or _state(ctx)
     profile = state.profile
     known = profile.transfer_targets if profile is not None else TRANSFER_TARGET_ENV
     if route not in known:
@@ -418,9 +446,14 @@ async def _transfer(ctx: RunContext | None, route: str) -> str:
         logger.warning("[%s] ignored: a transfer is already in progress or done", label)
         return "already_in_progress"
     state.route, state.transferring, state.transfer_detail = route, True, ""
+    reason = reason if reason in messages.HANDOFF_REASONS else ("other" if reason else "requested")
+    state.handoff_reason, state.handoff_source = reason, source
+    # what the person who receives the call should know; never blocks the transfer
+    await asyncio.to_thread(messages.save_handoff, state, route=route, reason=reason, summary=summary, source=source)
     try:
         result = await sip_transfer(
-            transfer_target(route, state), label, before=lambda: _wait_for_announcement(ctx, label), state=state
+            transfer_target(route, state), label, before=lambda: _wait_for_announcement(ctx, label), state=state,
+            headers={"X-Handoff-Reason": reason},
         )
     finally:
         state.transferring = False
@@ -431,9 +464,35 @@ async def _transfer(ctx: RunContext | None, route: str) -> str:
 
 
 @function_tool
-async def transfer_call(ctx: RunContext, route: str) -> str:
-    """Transfer the caller to a team. `route` is one of the route names in the instructions."""
-    return await _transfer(ctx, str(route or "").strip().lower())
+async def transfer_call(ctx: RunContext, route: str, reason: str = "requested", summary: str = "") -> str:
+    """Transfer the caller to a team. `route` is one of the route names in the instructions.
+    `reason` is one of: requested, not_verified, failed_twice, frustrated, sensitive, no_answer, other.
+    `summary` is one short sentence for the person who takes the call (no numbers, card or health details)."""
+    return await _transfer(ctx, str(route or "").strip().lower(), reason=str(reason or "").strip().lower(),
+                           summary=str(summary or ""))
+
+
+@function_tool
+async def take_message(ctx: RunContext, caller_name: str, message: str, callback_number: str = "") -> str:
+    """Save a message for the business. Returns 'saved', 'not_saved', 'need_message' or 'invalid_number'.
+    Only tell the caller it is saved after this returns 'saved'."""
+    state = _state(ctx)
+    text = str(message or "").strip()
+    if not text:
+        return "need_message"
+    number = ""
+    if str(callback_number or "").strip():
+        number = normalize_phone_number(callback_number)
+        if not number:
+            return "invalid_number"  # ask for the number again, or take the message without one
+    message_id = await asyncio.to_thread(messages.save_message, state, name=str(caller_name or ""),
+                                         callback_number=number, text=text)
+    if message_id is None:
+        logger.error("[take_message] not saved")
+        return "not_saved"
+    state.messages_taken += 1
+    logger.info("[take_message] saved id=%s", message_id)
+    return "saved"
 
 
 @function_tool
@@ -516,4 +575,6 @@ def tools_for(profile) -> list:
         out.append(business_hours)
     if profile.services:
         out.append(service_info)
+    if profile.messages.enabled:
+        out.append(take_message)
     return out

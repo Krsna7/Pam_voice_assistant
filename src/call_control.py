@@ -16,13 +16,17 @@ import os
 import re
 import time
 
+import escalation
+import messages
 import prompt
 import tools
+from keypad import Keypad
 from tools import CallState
 
 logger = logging.getLogger("phone-assistant")
 
 SAY_TIMEOUT_SECONDS = 20.0
+MAX_ESCALATIONS = 2  # attempts to get a person per call; after that the model carries on
 RECOVERY_SETTLE_SECONDS = 0.8
 
 
@@ -93,6 +97,9 @@ class CallController:
         self._recovery_task: asyncio.Task | None = None
         self.max_recoveries = int(os.getenv("MODEL_RECOVERY_MAX", "2"))
         self._ending = False
+        self._escalate_task: asyncio.Task | None = None
+        self._escalations = 0
+        self.keypad = Keypad(self)
 
     # ---------- wiring ----------
     def attach(self) -> None:
@@ -102,6 +109,12 @@ class CallController:
         self.session.on("close", self._on_close)
         self.session.on("error", self._on_error)
         self.session.on("user_input_transcribed", self._on_transcript)
+
+    def attach_room(self, room) -> None:
+        """Listen for keypad presses from the phone caller."""
+        on = getattr(room, "on", None)
+        if on is not None and self.keypad.enabled():
+            on("sip_dtmf_received", self.keypad.on_dtmf)
 
     def start(self) -> None:
         """Start the call-length timer. Call once the session is running."""
@@ -115,6 +128,9 @@ class CallController:
     def _on_agent_state(self, ev) -> None:
         if ev.new_state == "speaking" and self.state.first_audio_s is None:
             self.state.first_audio_s = round(time.monotonic() - self.state.started, 3)
+        if ev.new_state == "listening" and self.state.escalation_pending and self.state.may_route() and not self._busy():
+            pending, self.state.escalation_pending = self.state.escalation_pending, ""
+            self._escalate_task = asyncio.create_task(self.escalate(pending))  # verification finished: now connect them
 
     def _on_user_state(self, ev) -> None:
         if ev.new_state == "away":
@@ -146,6 +162,77 @@ class CallController:
         elif is_goodbye(text) and (self._goodbye_task is None or self._goodbye_task.done()):
             self.state.caller_goodbye = True
             self._goodbye_task = asyncio.create_task(self._end_after_goodbye())
+        else:
+            self._screen(text)
+
+    # ---------- escalation (14.4, 17.13) ----------
+    def _screen(self, text: str) -> None:
+        """Look for a request for a person, anger, repeated confusion or a sensitive phrase, in code."""
+        if self.profile is None:
+            return
+        rules = self.profile.escalation
+        flags = escalation.classify(text, rules.sensitive_terms)
+        self.state.confused_streak = self.state.confused_streak + 1 if escalation.CONFUSION in flags else 0
+        reason = escalation.decide(flags, self.state.confused_streak, rules)
+        if reason and (self._escalate_task is None or self._escalate_task.done()):
+            self._escalate_task = asyncio.create_task(self.escalate(reason))
+
+    async def escalate(self, reason: str) -> None:
+        """Get the caller a person, through the same checks as any transfer."""
+        if self._busy() or self._escalations >= MAX_ESCALATIONS or self.profile is None:
+            return
+        self.state.escalation_reason = self.state.escalation_reason or reason
+        route = self.profile.escalation.route or self.profile.fallback_route
+        if not route:
+            logger.info("[call_control] escalation (%s) but no transfer target is set", reason)
+            return
+        if not self.state.may_route():
+            # the verification gate is not weakened for an angry caller: finish it, then connect
+            if not self.state.escalation_pending:
+                self.state.escalation_pending = reason
+                logger.info("[call_control] escalation (%s) waits for verification", reason)
+                await self.tell_model(prompt.ESCALATION_NEEDS_VERIFICATION)
+            return
+        if not self.profile.target_open(route):
+            ah = self.profile.after_hours
+            alt = ah.route if ah.mode == "route" and self.profile.target_open(ah.route) else ""
+            if not alt:
+                self._escalations += 1
+                logger.info("[call_control] escalation (%s): no one is available", reason)
+                await self.tell_model(prompt.ESCALATION_CLOSED)
+                return
+            route = alt
+        self._escalations += 1
+        logger.info("[call_control] escalating reason=%s route=%s", reason, route)
+        await self._say(prompt.say_exactly(self.profile.escalation.line))
+        result = await self.route(route, source="escalation", reason=reason, summary=f"Escalated: {reason.replace('_', ' ')}", announce=False)
+        if result not in ("transferred", "already_in_progress"):
+            await self.tell_model(prompt.ESCALATION_FAILED)
+
+    async def route(self, route: str, *, source: str, reason: str, summary: str, announce: bool = True) -> str:
+        """Start a transfer chosen by code (a key press or an escalation). The checks are the router's: verification,
+        opening hours, one transfer per call, the profile's allow-list."""
+        s = self.state
+        if not s.may_route():
+            return "not_verified"
+        if self.profile is not None and not self.profile.target_open(route):
+            s.transfer_detail = "target_closed"
+            return "target_closed"
+        if s.transferring or s.end_reason == "transferred":
+            return "already_in_progress"
+        if announce and self.profile is not None:
+            await self._say(prompt.say_exactly(prompt.announce_line(self.profile, route)))
+        return await tools._transfer(None, route, state=s, source=source, reason=reason, summary=summary)
+
+    async def tell_model(self, instructions: str) -> None:
+        """Give the model a result decided in code (a keypad check, a refusal) and let it answer the caller."""
+        if not instructions:
+            return
+        try:
+            handle = self.session.generate_reply(instructions=instructions)
+            await asyncio.wait_for(asyncio.ensure_future(_await(handle)), timeout=SAY_TIMEOUT_SECONDS)
+        except Exception as exc:
+            logger.warning("[call_control] could not tell the model: %s", exc)
 
     async def _end_after_goodbye(self) -> None:
         """The caller said goodbye: let the assistant's closing finish, then end the call."""
@@ -279,9 +366,13 @@ class CallController:
                 await self.hang_up(self.state.end_reason or label)
                 return
         self.state.route, self.state.transferring, self.state.transfer_detail = route, True, ""
+        self.state.handoff_reason, self.state.handoff_source = "other", "fallback"
+        await asyncio.to_thread(messages.save_handoff, self.state, route=route, reason="other",
+                                summary="The assistant could not continue the call", source="fallback")
         try:
             result = await tools.sip_transfer(
-                tools.transfer_target(route, self.state), label, job_ctx=self.job_ctx, state=self.state
+                tools.transfer_target(route, self.state), label, job_ctx=self.job_ctx, state=self.state,
+                headers={"X-Handoff-Reason": "other"},
             )
         finally:
             self.state.transferring = False
@@ -302,9 +393,10 @@ class CallController:
 
     def _cancel_timers(self) -> None:
         current = asyncio.current_task()
-        for task in (self._silence_task, self._limit_task, self._recovery_task, self._goodbye_task):
+        for task in (self._silence_task, self._limit_task, self._recovery_task, self._goodbye_task, self._escalate_task):
             if task is not None and task is not current and not task.done():
                 task.cancel()
+        self.keypad._cancel_timer()
 
     # ---------- reporting ----------
     def summary(self) -> dict:
@@ -325,6 +417,12 @@ class CallController:
             "tenant": s.tenant_id,
             "open_reason": s.open_reason,
             "holds": s.holds,
+            "keypad_presses": s.keypad_presses,
+            "keypad_entries": self.keypad.entries,
+            "messages_taken": s.messages_taken,
+            "escalation": s.escalation_reason,
+            "handoff_reason": s.handoff_reason,
+            "handoff_source": s.handoff_source,
             "silence_prompts": s.silence_prompts,
             "model_recoveries": s.model_recoveries,
             "end_reason": s.end_reason or "caller_hung_up",

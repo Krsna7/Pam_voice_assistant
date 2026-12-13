@@ -51,7 +51,10 @@ flowchart TD
 | `greeting` | `verified`, `unverified`, and optional `after_hours`, `holiday`, `closure`. Placeholders: `{next_open}`, `{holiday}`, `{banner}`. A template that needs `{next_open}` is skipped if no opening time is known |
 | `verification` | `required` (default `true`), `registry_file` (this tenant's own CSV), `ask_line` |
 | `hours` | `timezone`, `weekly` (`mon`..`sun`, each a list like `"08:00-17:00"`), `holidays` (date, name, optional hours), `closures` (start, end, message), `always_open` |
-| `after_hours` | `mode: inform` (say when you open) or `route` (offer one transfer target, set `route`), and an extra `line` for the model |
+| `after_hours` | `mode: inform` (say when you open), `route` (offer one transfer target, set `route`) or `message` (offer to take a message; needs `messages.enabled`), and an extra `line` for the model |
+| `keypad` | `menu` (digit to transfer target, for example `"1": front_desk`), `number_entry` (default `false`: while the caller is being verified, digits are their phone number, ended by `#`), `debounce_s` (0.1), `entry_timeout_s` (4), `max_digits` (15) |
+| `messages` | `enabled` (adds the `take_message` tool), `ask_line` |
+| `escalation` | `route` (default `fallback_route`), `on_human_request`, `on_anger`, `confused_limit` (confused turns in a row, 0 = off), `sensitive_terms` (phrases that always go to a person), `line` (said before the transfer) |
 | `locations` | `id`, `name`, `address`, own `hours`, numbers |
 | `services` | `id`, `name`, `aliases`, `duration_min`, `price`, `prerequisites`, `locations` |
 | `transfer_targets` | Per route: `label`, `spoken` (how the assistant names the team), `number_env`, `direct` / `direct_env` (read out if a transfer drops), `announce`, `hours` (a closed team cannot be transferred to), `location` |

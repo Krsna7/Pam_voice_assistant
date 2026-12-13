@@ -33,7 +33,16 @@ Each call ends with one log line `[call_summary] {...}`. It never contains phone
 | `end_reason` | `transferred`, `silence`, `caller_goodbye`, `max_duration`, `model_error`, `model_error_repeated`, `model_start_failed`, or `caller_hung_up` |
 | `open_reason` | Empty if the business was open, else `closed_hours`, `holiday`, `closure` |
 | `holds`, `silence_prompts`, `model_recoveries` | Counters |
+| `keypad_presses`, `keypad_entries` | Keys accepted and phone-number entries finished (never the digits) |
+| `messages_taken` | Messages saved |
+| `escalation`, `handoff_reason`, `handoff_source` | Why code sent the caller to a person; why and by which route (`speech`, `keypad`, `escalation`, `fallback`) a transfer started |
 | `first_audio_s`, `e2e_latency_avg_s`, `usage` | Speed and tokens |
+
+## Messages and handoff records
+- Taken messages go to `data/messages/<tenant>.jsonl` and handoff records to `data/handoffs/<tenant>.jsonl` (override with `MESSAGES_DIR`, `HANDOFFS_DIR`). Both are git-ignored and hold caller details, so treat them like the customer list: restrict access and delete on the business's retention schedule.
+- A message is on disk before the assistant says it is saved. If the write fails the caller hears that it was not saved and gets the direct number; look for `[store] could not write` in the log (it names the file, never the content).
+- Nothing yet reads these files for you: a person has to look at `data/messages/`. Delivery by email or text, and the portal inbox, come later (Phases 4 and U2).
+- The `X-Handoff-Reason` header is sent on every transfer. Whether the carrier forwards it to the receiving phone is not verified.
 
 ## Audio quality and noise cancellation
 
@@ -56,6 +65,8 @@ These framework features are marked beta and have not run in a call with our fou
 | Caller hung up on after saying "hold on" | `holds` should be 1 or more. If 0, the model's input transcription may be off |
 | Silence after a model error | `model_recoveries`, and `end_reason` |
 | Caller says they cannot be heard, or the line is noisy | Whether noise cancellation loaded (startup log), then the section above. Compare with it off |
+| A key press did nothing | Log lines `[keypad] ...` show the outcome (`debounced`, `busy`, `no_keypad_use`, `unmapped_key`, a transfer result). A digit means a menu key only after verification is done or not required; before that it is a phone-number entry, and only if the profile sets `keypad.number_entry` |
+| Caller was sent to a person without asking | `escalation` in the summary; the rule is in the profile's `escalation` section |
 | Worker will not start | The message names the profile file and the field |
 
 ## Debugging flow

@@ -32,6 +32,8 @@ transfer_targets:
     direct: "1-800-921-8103"
     direct_env: BILLING_DIRECT_NUMBER
 fallback_route: tso
+keypad:
+  number_entry: true  # a caller who cannot be heard clearly can type the number and press #
 entry_verified: row3
 entry_unverified: row2
 flow:

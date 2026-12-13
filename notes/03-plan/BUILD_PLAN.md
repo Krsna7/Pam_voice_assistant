@@ -75,7 +75,7 @@ Solid arrows are hard dependencies. Dotted arrows mean the later phase can start
 |---|---|---|---|---|---|
 | 0 | Stabilise what exists and build the test harness | 3 | 1 | 2 | 0 |
 | 1 | Business profile and call lifecycle | 23 | 7 | 14 | 2 |
-| 2 | Keypad, routing and handoff | 26 | 10 | 10 | 6 |
+| 2 | Keypad, routing and handoff | 19 | 4 | 10 | 5 |
 | 3 | Conversation intelligence and knowledge | 37 | 18 | 18 | 1 |
 | 4 | Action layer and integration framework | 30 | 11 | 15 | 4 |
 | 5 | Booking and scheduling | 18 | 4 | 6 | 8 |
@@ -91,9 +91,9 @@ Solid arrows are hard dependencies. Dotted arrows mean the later phase can start
 | U4 | UI track: bookings and analytics | 7 | 1 | 4 | 2 |
 | U5 | UI track: agency and business operations | 6 | 2 | 2 | 2 |
 | 11 | Scale and reliability | 6 | 1 | 2 | 3 |
-| | **Total to build** | **264** | | | |
+| | **Total to build** | **257** | | | |
 
-Already built (✅): 41. Partial items (◐) are included in their phase.
+Already built (✅): 48. Partial items (◐) are included in their phase.
 
 ## 5. Phases
 
@@ -181,36 +181,38 @@ Already built (✅): 41. Partial items (◐) are included in their phase.
 
 **Depends on:** phase 1
 
+**Status (2026-12-13):** first slice built and verified offline: one router for speech, keypad and escalation, keypad menu and number entry, message taking, handoff records and reasons, the transfer allow-list, escalation rules. Not built: warm transfer, transfer-then-resume, hold music, overflow, VIP and presence-aware routing, voicemail transcription, multi-level menus, second-model fallback, end-call in any language. See `PROGRESS.md`.
+
 **Exit gate:** A keypad press and a spoken request go through one router with the verification gate. Message taking saves before the confirmation is spoken. Transfers are cold or warm per profile; the human receives a reason and summary and the caller is not asked to repeat. Escalation rules fire on request, anger, or two confused exchanges. A transfer target is only dialed if it is in the profile allow-list.
 
 **Build notes:**
-- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** use `GetDtmfTask` for keypad entry (2.4) instead of Bolna's accumulator; add `EndCallTool` so goodbye works in any language, keeping our code guard; save before the farewell (1.18).
+- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** keypad entry (2.4) is our own small accumulator in code, not the framework's `GetDtmfTask` (that task needs the model and is beta; revisit after live tests); add `EndCallTool` so goodbye works in any language, keeping our code guard; save before the farewell (1.18).
 - Build the router (2.3) before DTMF details; DTMF and speech both emit the same intents.
 - Platform-outage fallback (17.4) needs a carrier-side forward rule; plan it with the carrier setup, not only in code.
 
 | # | Feature | Now | Tier |
 |---|---|---|---|
-| 2.2 | DTMF input (menu digits) | ❌ | M |
-| 2.3 | One router shared by keypad and speech, with the verification gate | ❌ | M |
-| 2.4 | Multi-digit keypad entry (account number, phone) with `#` and timeout | ❌ | M |
-| 2.5 | Debounce and in-flight guard; log every press with an outcome | ❌ | M |
+| 2.2 | DTMF input (menu digits) | ✅ | M |
+| 2.3 | One router shared by keypad and speech, with the verification gate | ✅ | M |
+| 2.4 | Multi-digit keypad entry (account number, phone) with `#` and timeout | ✅ | M |
+| 2.5 | Debounce and in-flight guard; log every press with an outcome | ✅ | M |
 | 2.6 | Multi-level menus (sub-menus, back, repeat) | ❌ | S |
-| 1.18 | Voicemail and message taking, saved before confirming | ❌ | M |
-| 1.16 | Callback request when no human is available | ❌ | S |
+| 1.18 | Voicemail and message taking, saved before confirming | ◐ | M |
+| 1.16 | Callback request when no human is available | ◐ | S |
 | 1.14 | Warm transfer (hold, brief the human, bridge) | ❌ | S |
 | 1.13 | Second-model fallback before transferring | ❌ | S |
 | 1.15 | Transfer-then-resume (AI takes the caller back) | ❌ | C |
 | 1.17 | Queue and hold music while waiting | ❌ | C |
 | 17.3 | Overflow handling when staff are busy | ❌ | S |
 | 17.4 | Fallback routing during an AI or platform outage (call forwarding to a human number) | ◐ | M |
-| 3.10 | Allow-list for any model-chosen transfer number | ❌ | C |
-| 14.1 | Reason code and short summary passed to the human agent | ❌ | M |
+| 3.10 | Allow-list for any model-chosen transfer number | ✅ | C |
+| 14.1 | Reason code and short summary passed to the human agent | ◐ | M |
 | 14.2 | Screen pop: caller, verified status, what was already tried | ❌ | S |
 | 14.3 | Transcript attached to the ticket or case | ❌ | S |
-| 14.4 | Escalation rules: failed twice, frustrated, asked for a person, sensitive topic | ❌ | M |
-| 14.5 | Caller is not asked to repeat information after transfer | ❌ | M |
+| 14.4 | Escalation rules: failed twice, frustrated, asked for a person, sensitive topic | ✅ | M |
+| 14.5 | Caller is not asked to repeat information after transfer | ◐ | M |
 | 14.6 | Human can hand the call back to the assistant | ❌ | C |
-| 17.13 | Escalate after two confused exchanges; angry callers go to a human | ❌ | M |
+| 17.13 | Escalate after two confused exchanges; angry callers go to a human | ✅ | M |
 | 18.31 | VIP and priority-caller routing | ❌ | S |
 | 18.39 | Presence-aware transfer (only to staff who are available) | ❌ | S |
 | 18.40 | Voicemail transcription and routing | ❌ | C |

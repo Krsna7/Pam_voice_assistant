@@ -276,6 +276,7 @@ async def entrypoint(ctx: JobContext) -> None:
         session = build_session(model, userdata=state)
         controller.session = session
         controller.attach()
+        controller.attach_room(ctx.room)
         await session.start(
             room=ctx.room,
             agent=CallRoutingAgent(verified=state.verified, profile=profile, status=status),

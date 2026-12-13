@@ -162,7 +162,9 @@ def _status_block(profile: BusinessProfile, status: OpenStatus, now: datetime | 
         bits.append(f"opens {nxt}")
     text = f"Business status right now (decided by the system, not by you): {'; '.join(bits)}."
     ah = profile.after_hours
-    if ah.mode == "route":
+    if ah.mode == "message":
+        text += " While closed, offer to take a message with take_message and say when the business opens. Do not offer transfers to closed teams."
+    elif ah.mode == "route":
         label = profile.transfer_targets[ah.route].label
         text += f' While closed, the only transfer available is {ah.route} ({label}). Other transfers will be refused.'
     else:
@@ -170,6 +172,22 @@ def _status_block(profile: BusinessProfile, status: OpenStatus, now: datetime | 
     if ah.line:
         text += f" {ah.line}"
     return text
+
+
+def _keypad_block(profile: BusinessProfile) -> str:
+    k = profile.keypad
+    if not (k.menu or k.number_entry):
+        return ""
+    lines = ["Keypad:"]
+    if k.number_entry and profile.verification.required:
+        lines.append(
+            "- The caller may type their phone number on the keypad and finish with #. The system checks it and "
+            "tells you the result; it counts as one attempt. Do not read digits back out loud."
+        )
+    if k.menu:
+        keys = ", ".join(f"{d} for {profile.transfer_targets[r].label}" for d, r in k.menu.items())
+        lines.append(f"- Menu keys: {keys}. The system handles a key press itself (same checks as a spoken request) and tells you if it was refused.")
+    return "\n".join(lines)
 
 
 def build_instructions(
@@ -214,12 +232,25 @@ def build_instructions(
         )
     if profile.transfer_targets:
         routes = ", ".join(f'"{k}" ({t.label})' for k, t in profile.transfer_targets.items())
-        tools.append(f"- transfer_call(route): routes are {routes}")
+        tools.append(
+            f"- transfer_call(route, reason, summary): routes are {routes}. reason is one of requested, not_verified, "
+            "failed_twice, frustrated, sensitive, no_answer, other. summary is one short sentence for the person who "
+            "takes the call; leave out numbers, card details and health details."
+        )
     if profile.hours is not None or profile.locations:
         tools.append("- business_hours(location): the real hours and whether the business is open now")
     if profile.services:
         tools.append("- service_info(service): duration, price and preparation for a service")
+    if profile.messages.enabled:
+        tools.append(
+            "- take_message(caller_name, message, callback_number): saves a message for the business. "
+            'Returns "saved", "not_saved", "need_message" or "invalid_number" (ask for the number again, or take the message without one). '
+            "Say the message is saved only after it returns \"saved\"; if it returns \"not_saved\", say so and give the direct number."
+        )
     sections.append("Tools:\n" + "\n".join(tools))
+    keypad = _keypad_block(profile)
+    if keypad:
+        sections.append(keypad)
 
     opening = (
         f"Row 1 (already said):\nIf verified: \"{profile.greeting.verified}\"\n"
@@ -283,6 +314,62 @@ def max_duration_line(profile: BusinessProfile | None = None) -> str:
     if target.resolved_direct():
         line += f" If the call is disconnected, you can call {target.resolved_direct()}."
     return line
+
+
+KEYPAD_UNKNOWN_KEY = (
+    "The caller pressed a key that is not on the menu. Tell them briefly that key is not available and ask what they need. "
+    "Do not call any tool."
+)
+
+_KEYPAD_RESULTS = {
+    "valid": "The caller typed their phone number on the keypad and it matched a registered number. They are now verified; continue as verified. Do not read the number back.",
+    "invalid": "The caller typed a phone number on the keypad but it did not match a registered number. Ask them once more for the number they use with us. Do not read digits back.",
+    "invalid_final": "The caller typed a phone number on the keypad and it did not match. No attempts are left: follow the flow for a caller who could not be verified.",
+    "no_attempts_left": "No phone-number attempts are left: follow the flow for a caller who could not be verified.",
+}
+
+
+def keypad_entry_result(result: str) -> str:
+    return _KEYPAD_RESULTS.get(result, _KEYPAD_RESULTS["invalid"])
+
+
+_REFUSED = {
+    "not_verified": "The caller pressed a menu key but is not verified yet. Say you need to check their phone number first, and ask for it.",
+    "target_closed": "The caller pressed a key for {team}, but that team is closed right now. Say so, say when they open (call business_hours), and offer what is still possible.",
+    "already_in_progress": "",  # a transfer is already under way: say nothing
+    "unknown_route": "The caller pressed a key that is not on the menu. Tell them briefly and ask what they need.",
+}
+
+
+def route_refused(result: str, team: str) -> str:
+    """What to tell the model when a keypad press could not be turned into a transfer."""
+    if result in _REFUSED:
+        text = _REFUSED[result].format(team=team)
+        return text + " Do not call any transfer tool." if text else ""
+    return f"The transfer to {team} did not work. Apologise briefly and offer to take a message or give the direct number. Do not call any transfer tool again."
+
+
+ESCALATION_NEEDS_VERIFICATION = (
+    "The caller needs a person. Say you will connect them as soon as you have checked their phone number, "
+    "and ask for it now. Do not transfer yet."
+)
+ESCALATION_CLOSED = (
+    "The caller needs a person, but no one is available right now. Say so kindly, say when the business opens "
+    "(call business_hours), and offer to take a message if take_message is available."
+)
+ESCALATION_FAILED = (
+    "The caller needs a person but the transfer did not work. Apologise briefly, give the direct number "
+    "from the transfer rules, and offer to take a message if take_message is available."
+)
+
+
+def announce_line(profile: BusinessProfile, route: str) -> str:
+    """The line said before a transfer the code starts (keypad, escalation). The model's own transfers use the flow."""
+    target = profile.transfer_targets[route]
+    direct = target.resolved_direct()
+    if target.announce:
+        return _fill(target.announce, direct=direct)
+    return f"One moment while I connect you to {target.spoken or target.label}."
 
 
 def say_exactly(line: str) -> str:
