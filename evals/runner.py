@@ -31,6 +31,7 @@ TOOLS = {
     "transfer_call": tools.transfer_call,
     "service_info": tools.service_info,
     "take_message": tools.take_message,
+    "answer_question": tools.answer_question,
     "business_hours": tools.business_hours,
     "transfer_to_pts": tools.transfer_to_pts,
     "transfer_to_tso": tools.transfer_to_tso,

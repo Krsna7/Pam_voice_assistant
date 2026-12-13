@@ -185,8 +185,16 @@ def _keypad_block(profile: BusinessProfile) -> str:
             "tells you the result; it counts as one attempt. Do not read digits back out loud."
         )
     if k.menu:
-        keys = ", ".join(f"{d} for {profile.transfer_targets[r].label}" for d, r in k.menu.items())
+        def label(r: str) -> str:
+            sid = k.submenu_ref(r)
+            return f"more options ({sid})" if sid else profile.transfer_targets[r].label
+        keys = ", ".join(f"{d} for {label(r)}" for d, r in k.menu.items())
         lines.append(f"- Menu keys: {keys}. The system handles a key press itself (same checks as a spoken request) and tells you if it was refused.")
+        if k.submenus:
+            lines.append(
+                f"- Some keys open a sub-menu. {k.back_key} goes back one level and {k.repeat_key} repeats the menu. "
+                "When the system tells you a menu line, say it to the caller in your own voice, once; do not invent options."
+            )
     return "\n".join(lines)
 
 
@@ -241,6 +249,13 @@ def build_instructions(
         tools.append("- business_hours(location): the real hours and whether the business is open now")
     if profile.services:
         tools.append("- service_info(service): duration, price and preparation for a service")
+    if profile.faqs:
+        tools.append(
+            "- answer_question(question): the business's own written answer to a question about its policies, insurance, "
+            'parking, payment and similar. Returns "answer: ...", "unclear: ..." or "no_answer". Read back only what it returns, '
+            "in your own words and the caller's language. If it returns no_answer, say you do not have that information and offer "
+            "a message or a person; never guess and never answer a business question from memory."
+        )
     if profile.messages.enabled:
         tools.append(
             "- take_message(caller_name, message, callback_number): saves a message for the business. "
@@ -329,6 +344,13 @@ _KEYPAD_RESULTS = {
 }
 
 
+def menu_prompt(line: str) -> str:
+    """Tell the model which menu the caller is now in. The line comes from the profile, not the model."""
+    if not line:
+        return "The caller moved within the keypad menu. Ask what they need help with."
+    return f"The caller pressed a menu key. Say this to them now, in your own voice and the caller's language, and nothing else: {line}"
+
+
 def keypad_entry_result(result: str) -> str:
     return _KEYPAD_RESULTS.get(result, _KEYPAD_RESULTS["invalid"])
 
@@ -374,3 +396,9 @@ def announce_line(profile: BusinessProfile, route: str) -> str:
 
 def say_exactly(line: str) -> str:
     return f'Say exactly: "{line}" Do not call any tool.'
+
+
+SAFETY_FOLLOW_UP = (
+    "You have just said the emergency line. Stay calm and brief. Ask if they are safe or need anything else, "
+    "do not give medical or counselling advice, and do not continue with other business until they answer."
+)

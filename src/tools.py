@@ -17,6 +17,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import knowledge
 import messages
 from livekit import api, rtc
 from livekit.agents import RunContext, function_tool, get_job_context
@@ -60,6 +61,9 @@ class CallState:
     holds: int = 0  # times the caller asked to hold
     keypad_presses: int = 0  # accepted key presses (never the digits)
     messages_taken: int = 0
+    faq_hits: int = 0  # answer_question found an entry
+    faq_misses: int = 0  # it found none (the caller was offered a person or a message)
+    safety_events: int = 0  # times the safety line was spoken
     escalation_reason: str = ""  # why code sent the caller to a person: requested | frustrated | failed_twice | sensitive
     escalation_pending: str = ""  # an escalation waiting for verification to finish
     confused_streak: int = 0  # caller turns in a row that said the assistant did not understand
@@ -544,6 +548,25 @@ async def service_info(ctx: RunContext, service: str) -> str:
 
 
 @function_tool
+async def answer_question(ctx: RunContext, question: str) -> str:
+    """Look up the business's own answer to a question about policies, insurance, parking, payment and similar."""
+    state = _state(ctx)
+    profile = state.profile
+    faq, outcome = knowledge.search(profile.faqs if profile is not None else [], question)
+    if outcome == "match":
+        state.faq_hits += 1
+        logger.info("[knowledge] match id=%s", faq.id)
+        return f"answer: {faq.answer}"
+    if outcome == "unclear":
+        state.faq_hits += 1
+        logger.info("[knowledge] unclear id=%s", faq.id)
+        return f"unclear: ask the caller which they mean, or answer only this if it fits: {faq.question}"
+    state.faq_misses += 1
+    logger.info("[knowledge] no_answer")
+    return "no_answer"
+
+
+@function_tool
 async def transfer_to_pts(ctx: RunContext) -> str:
     """Transfer caller to Premium Tech Support."""
     return await _transfer(ctx, "pts")
@@ -575,6 +598,8 @@ def tools_for(profile) -> list:
         out.append(business_hours)
     if profile.services:
         out.append(service_info)
+    if profile.faqs:
+        out.append(answer_question)
     if profile.messages.enabled:
         out.append(take_message)
     return out

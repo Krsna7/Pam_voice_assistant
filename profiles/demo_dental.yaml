@@ -74,6 +74,24 @@ services:
   - {id: cleaning, name: Teeth cleaning, aliases: [cleaning, hygiene visit], duration_min: 60, price: "$120"}
   - {id: exam, name: New patient exam, aliases: [checkup, first visit], duration_min: 75, price: "$95", prerequisites: "Bring photo ID and insurance card."}
   - {id: whitening, name: Whitening, aliases: [teeth whitening], duration_min: 45, price: "$300"}
+faqs:
+  - id: insurance
+    question: Do you take my insurance?
+    answer: "We work with most major dental insurance plans. Bring your insurance card to the visit and the front desk will confirm your coverage."
+    keywords: [insured, coverage, plan, delta, cigna, aetna]
+    source: Front desk policy sheet
+  - id: parking
+    question: Where can I park?
+    answer: "There is street parking on Example Street and a paid garage next door."
+    keywords: [garage, car, lot]
+  - id: payment
+    question: What payment methods do you accept?
+    answer: "We accept major credit cards, cash and checks. Ask the front desk about payment plans."
+    keywords: [pay, cash, card, credit, financing, installment]
+  - id: kids
+    question: Do you see children?
+    answer: "Yes, we see patients of all ages, including children."
+    keywords: [kid, child, pediatric, son, daughter, toddler]
 glossary:
   - {term: Brightside, say_as: "bright-side"}
   - {term: Invisalign, note: "a brand of clear aligners"}

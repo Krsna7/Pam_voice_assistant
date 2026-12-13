@@ -52,7 +52,7 @@ flowchart TD
 | `verification` | `required` (default `true`), `registry_file` (this tenant's own CSV), `ask_line` |
 | `hours` | `timezone`, `weekly` (`mon`..`sun`, each a list like `"08:00-17:00"`), `holidays` (date, name, optional hours), `closures` (start, end, message), `always_open` |
 | `after_hours` | `mode: inform` (say when you open), `route` (offer one transfer target, set `route`) or `message` (offer to take a message; needs `messages.enabled`), and an extra `line` for the model |
-| `keypad` | `menu` (digit to transfer target, for example `"1": front_desk`), `number_entry` (default `false`: while the caller is being verified, digits are their phone number, ended by `#`), `debounce_s` (0.1), `entry_timeout_s` (4), `max_digits` (15) |
+| `keypad` | `menu` (digit to transfer target, for example `"1": front_desk`, or `"1": "menu:sales"` to open a sub-menu), `menu_line` (what the assistant says to repeat the top menu), `submenus` (id to `line` and `keys`; at most 3 levels, no loops), `back_key` (`*`) and `repeat_key` (`#`), which may not be used as menu keys once sub-menus exist, `number_entry` (default `false`: while the caller is being verified, digits are their phone number, ended by `#`), `debounce_s` (0.1), `entry_timeout_s` (4), `max_digits` (15) |
 | `messages` | `enabled` (adds the `take_message` tool), `ask_line` |
 | `escalation` | `route` (default `fallback_route`), `on_human_request`, `on_anger`, `confused_limit` (confused turns in a row, 0 = off), `sensitive_terms` (phrases that always go to a person), `line` (said before the transfer) |
 | `locations` | `id`, `name`, `address`, own `hours`, numbers |
@@ -60,6 +60,8 @@ flowchart TD
 | `transfer_targets` | Per route: `label`, `spoken` (how the assistant names the team), `number_env`, `direct` / `direct_env` (read out if a transfer drops), `announce`, `hours` (a closed team cannot be transferred to), `location` |
 | `fallback_route` | Where the call goes if the model fails or the call runs too long. Must be a transfer target |
 | `flow`, `entry_verified`, `entry_unverified` | The conversation as rows (below) |
+| `faqs` | list of `id`, `question`, `answer`, `keywords` (other words callers use), `source`. The assistant may only read these back (`answer_question`); no match means "I do not have that" and an offer of a message or a person |
+| `safety` | `enabled` (default on), `emergency_number` (911), `crisis_line` (988; empty where none), `line` (replaces the built-in line), `route` (optionally also connect a person). Spoken from code when the caller says a self-harm, violence, abuse or medical-emergency phrase; not gated by verification or hours |
 | `glossary` | `term`, `say_as` (pronunciation), `note` |
 | `limits` | `max_call_seconds`, `silence_timeout_s`, `silence_reprompts`, `hold_seconds`, `max_phone_attempts`, `filler_delay_s` (how long a slow lookup runs before a short filler line). An environment variable of the same purpose (for example `MAX_CALL_SECONDS`) overrides it |
 | `turns` | `protect_opening`, `interruption_min_duration_s`, `interruption_min_words`, and optional sensitivity per speech model: `openai_eagerness` (`auto`, `low`, `medium`, `high`), `gemini_start_sensitivity` and `gemini_end_sensitivity` (`low`, `high`), `gemini_silence_ms` (0 to 5000), `nova_turn_detection` (`low`, `medium`, `high`). Empty keeps the provider's default. `gpt-live` has no such setting |

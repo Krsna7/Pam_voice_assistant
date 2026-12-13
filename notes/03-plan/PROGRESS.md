@@ -7,7 +7,7 @@ tags: [build-record, status]
 Status of each build phase. Feature IDs refer to `notes/02-product/FEATURES.md`; the phase plan and exit gates are in `notes/03-plan/BUILD_PLAN.md`.
 "Verified" means an offline test passes. Nothing here has been run against a live phone call or a real model provider yet.
 
-Test suite: 334 offline tests, all passing (`python -m pytest -q`), plus 21 scenarios in `evals/scenarios/`.
+Test suite: 389 offline tests, all passing (`python -m pytest -q`), plus 25 scenarios in `evals/scenarios/`.
 
 ## Status at a glance
 ```mermaid
@@ -107,16 +107,28 @@ Built and verified offline with fakes. Nothing has run on a live call, and no re
 |---|---|---|
 | 2.3, 3.10 | One router (`tools._transfer`) for spoken requests, keypad presses and escalations; the destination must be one of the profile's own transfer targets | Built, verified offline |
 | 2.2, 2.5 | Keypad menu keys from the profile (`keypad.menu`); debounce, SIP caller only, ignored during a transfer; each press logged as an outcome, never a digit | Built, verified offline. Real `sip_dtmf_received` events are untested |
+| 2.6 | Multi-level keypad menus: a menu value `menu:<id>` opens a sub-menu; `*` goes back, `#` repeats; the spoken line comes from the profile, so the model does not invent options; a refused transfer stays in the menu | Built, verified offline (`tests/test_menus.py`) |
 | 2.4 | Phone-number entry on the keypad while the caller is being verified: ends with `#` or a quiet spell, `*` clears, uses one of the two attempts. **Our own small accumulator**, not the framework's `GetDtmfTask`: that task is beta and runs through the model, while verification must stay in code | Built, verified offline; off unless the profile sets `keypad.number_entry` (on for the telecom profile) |
 | 1.18, 1.16 | `take_message`: written and synced to a local file before "saved" is said; a failed write is reported; content never logged. Callback number optional and checked | Built, verified offline. Nothing delivers the messages to staff yet (email or text: Phase 4, inbox: U2) |
 | 14.1, 14.5 | Handoff record (reason code, short summary, verified or not) saved before each transfer; `X-Handoff-Reason` SIP header | Built, verified offline. Whether the carrier forwards the header, and whether the receiving person ever sees the record, are not verified |
 | 14.4, 17.13 | Escalation in code: asked for a person, angry, two confused turns in a row, or a sensitive phrase from the profile. The verification gate is not weakened: the caller is asked to finish verifying, then connected. Closed target: the after-hours route, else the caller is told no one is available. At most 2 attempts per call | Built, verified offline. English phrases only; the rules err toward doing nothing |
 | – | After-hours mode `message` in the profile | Built |
 
-Not built in Phase 2: 2.6 multi-level menus, 1.13 second-model fallback, 1.14 warm transfer, 1.15 transfer-then-resume, 1.17 hold music, 17.3 overflow, 17.4 outage forwarding (carrier setting), 14.2 screen pop, 14.3 transcript with the case, 14.6 hand back, 18.31 VIP, 18.39 presence, 18.40 voicemail transcription, 1.23, 20.26 end call in any language. The ones that need a live call or a person to test are warm transfer, hold music, the second-model fallback and 20.26.
+Not built in Phase 2: 1.13 second-model fallback, 1.14 warm transfer, 1.15 transfer-then-resume, 1.17 hold music, 17.3 overflow, 17.4 outage forwarding (carrier setting), 14.2 screen pop, 14.3 transcript with the case, 14.6 hand back, 18.31 VIP, 18.39 presence, 18.40 voicemail transcription, 1.23, 20.26 end call in any language. The ones that need a live call or a person to test are warm transfer, hold music, the second-model fallback and 20.26.
+
+## Phase 3: first slice (answers from the business's own text, safety line)
+
+Built and verified offline (`tests/test_phase3.py`, scenarios S-301 to S-304). Nothing has run on a live call.
+
+| ID | What | Status |
+|---|---|---|
+| 4.4, 11.14, 15.1 | `answer_question` tool over the profile's `faqs`: found by word overlap in code (`src/knowledge.py`), returns the business's own answer or `no_answer`; the prompt says to read back only that and to offer a message or a person on a miss. Counts `faq_hits` and `faq_misses` in the call summary; logs the entry id, never the question | Built, verified offline. Partial: no document or website ingestion with human review (18.44), no embeddings, no cited source spoken |
+| 20.17 | Safety line: danger phrases (self-harm, violence or abuse, medical emergency) are caught in code from the caller's words and the profile's scripted line is spoken at once (default: call 911, or 988 for self-harm; set per country). Not gated by verification or hours; at most twice a call; optional `safety.route` also connects a person; the text is never logged | Built, verified offline. English phrases only; real speech untested, and wording of false positives and misses needs a live check |
+
+Not built in Phase 3 yet: 12.x intent, slot filling and read-back, 20.9 repair ladder, 20.10 to 20.16, 20.18 to 20.20, 18.30 scripted disclaimers beyond the safety line, 15.2 to 15.4 guardrails and injection defence, 18.44 ingestion.
 
 ## Next
-The rest of Phase 2 (list above), then Phase 3. See `notes/03-plan/BUILD_PLAN.md`.
+The rest of Phase 2 (list above), then the rest of Phase 3. See `notes/03-plan/BUILD_PLAN.md`.
 
 ## Related
 [BUILD_PLAN](BUILD_PLAN.md) (phases and exit gates) · [FEATURES](../02-product/FEATURES.md) (the catalog) · [ARCHITECTURE](../04-design/ARCHITECTURE.md) · [PROFILES](../04-design/PROFILES.md) · [RUNBOOK](../05-operations/RUNBOOK.md) · [E2E_TEST_PLAN](../06-testing/E2E_TEST_PLAN.md) · [CONVERSATION_SCENARIOS](../06-testing/CONVERSATION_SCENARIOS.md) · [REUSE_MAP](../07-research/REUSE_MAP.md) · [decisions](../04-design/decisions/0001-profiles-are-yaml-data.md) · [PLAN_INDEX](PLAN_INDEX.md)

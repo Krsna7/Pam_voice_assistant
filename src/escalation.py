@@ -12,6 +12,7 @@ HUMAN_REQUEST = "human_request"
 ANGER = "anger"
 CONFUSION = "confusion"
 SENSITIVE = "sensitive"
+CRISIS = "crisis"  # danger to life: self-harm, violence or abuse, a medical emergency (feature 20.17)
 
 _PEOPLE = r"(?:person|human|representative|rep|manager|supervisor|operator)"
 _HUMAN_RE = re.compile(
@@ -30,6 +31,15 @@ _CONFUSED_RE = re.compile(
 )
 
 
+_CRISIS_RE = re.compile(
+    r"\b(?:kill(?:ing)? myself|suicid\w*|end(?:ing)? my (?:own )?life|want to die|wanna die|don'?t want to (?:live|be alive)|"
+    r"hurt(?:ing)? myself|harm(?:ing)? myself|going to hurt (?:him|her|them|someone|somebody|my)|"
+    r"(?:is|are|keeps?|keep) (?:hitting|beating|abusing|hurting) (?:me|my)|being (?:abused|beaten)|i'?m being hurt|"
+    r"(?:i )?can'?t breathe|not breathing|stopped breathing|chest pain|having (?:a |an )?(?:heart attack|stroke|seizure)|overdos\w*|"
+    r"unconscious|unresponsive|choking|allergic reaction and)\b"
+)
+
+
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z' ]", " ", str(text or "").lower())).strip()
 
@@ -45,6 +55,8 @@ def classify(text: str, sensitive_terms=()) -> set[str]:
         flags.add(ANGER)
     if _CONFUSED_RE.search(words):
         flags.add(CONFUSION)
+    if _CRISIS_RE.search(words):
+        flags.add(CRISIS)
     padded = f" {words} "
     if any(f" {_norm(t)} " in padded for t in sensitive_terms if _norm(t)):
         flags.add(SENSITIVE)

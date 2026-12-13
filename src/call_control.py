@@ -27,6 +27,7 @@ logger = logging.getLogger("phone-assistant")
 
 SAY_TIMEOUT_SECONDS = 20.0
 MAX_ESCALATIONS = 2  # attempts to get a person per call; after that the model carries on
+MAX_SAFETY_LINES = 2  # times the emergency line is spoken per call
 RECOVERY_SETTLE_SECONDS = 0.8
 
 
@@ -92,6 +93,7 @@ class CallController:
         self.hold_seconds = limits.hold_seconds if limits else 60.0
         self._goodbye_task: asyncio.Task | None = None
         self._silence_task: asyncio.Task | None = None
+        self._safety_task: asyncio.Task | None = None
         self._limit_task: asyncio.Task | None = None
         self._fallback_task: asyncio.Task | None = None
         self._recovery_task: asyncio.Task | None = None
@@ -172,10 +174,27 @@ class CallController:
             return
         rules = self.profile.escalation
         flags = escalation.classify(text, rules.sensitive_terms)
+        if escalation.CRISIS in flags and self.profile.safety.enabled:
+            if self._safety_task is None or self._safety_task.done():
+                self._safety_task = asyncio.create_task(self.safety_response())
+            return
         self.state.confused_streak = self.state.confused_streak + 1 if escalation.CONFUSION in flags else 0
         reason = escalation.decide(flags, self.state.confused_streak, rules)
         if reason and (self._escalate_task is None or self._escalate_task.done()):
             self._escalate_task = asyncio.create_task(self.escalate(reason))
+
+    async def safety_response(self) -> None:
+        """The caller may be in danger: say the scripted emergency line at once, in code (feature 20.17).
+
+        Not gated by verification or the hours: this must never wait. At most twice a call; the text is never logged."""
+        if self.state.safety_events >= MAX_SAFETY_LINES or self.profile is None:
+            return
+        self.state.safety_events += 1
+        logger.info("[call_control] safety phrase heard, saying the emergency line (%d)", self.state.safety_events)
+        await self._say(prompt.say_exactly(self.profile.safety.spoken_line()))
+        await self.tell_model(prompt.SAFETY_FOLLOW_UP)
+        if self.profile.safety.route and self.state.may_route():
+            await self.escalate("sensitive")
 
     async def escalate(self, reason: str) -> None:
         """Get the caller a person, through the same checks as any transfer."""
@@ -393,7 +412,7 @@ class CallController:
 
     def _cancel_timers(self) -> None:
         current = asyncio.current_task()
-        for task in (self._silence_task, self._limit_task, self._recovery_task, self._goodbye_task, self._escalate_task):
+        for task in (self._safety_task, self._silence_task, self._limit_task, self._recovery_task, self._goodbye_task, self._escalate_task):
             if task is not None and task is not current and not task.done():
                 task.cancel()
         self.keypad._cancel_timer()
@@ -420,6 +439,9 @@ class CallController:
             "keypad_presses": s.keypad_presses,
             "keypad_entries": self.keypad.entries,
             "messages_taken": s.messages_taken,
+            "faq_hits": s.faq_hits,
+            "faq_misses": s.faq_misses,
+            "safety_events": s.safety_events,
             "escalation": s.escalation_reason,
             "handoff_reason": s.handoff_reason,
             "handoff_source": s.handoff_source,

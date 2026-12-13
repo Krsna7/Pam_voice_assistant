@@ -146,6 +146,7 @@ P=[
 STATUS={
  "0":"built and verified offline; the all-provider live eval run and a secrets manager remain. See `PROGRESS.md`.",
  "2":"first slice built and verified offline: one router for speech, keypad and escalation, keypad menu and number entry, message taking, handoff records and reasons, the transfer allow-list, escalation rules. Not built: warm transfer, transfer-then-resume, hold music, overflow, VIP and presence-aware routing, voicemail transcription, multi-level menus, second-model fallback, end-call in any language. See `PROGRESS.md`.",
+ "3":"first slice built and verified offline: answers from the business's own FAQ (`answer_question`, no answer means a message or a person) and a scripted safety line for danger phrases. Not built: intent and slot filling, repair ladder, guardrails, injection defence, knowledge ingestion. See `PROGRESS.md`.",
  "1":"built and verified offline, except cached greeting audio, pre-recorded lines, speech-vocabulary boosting and filler beyond the caller-number lookup. Behaviour with real models is not measured. See `PROGRESS.md`.",
 }
 # (Phase 2 status is added below.)

@@ -32,6 +32,7 @@ class Keypad:
         self._last: tuple[str, float] = ("", 0.0)
         self.presses = 0
         self.entries = 0
+        self.path: list[str] = []  # sub-menu ids the caller has opened, outermost first
 
     # ---------- wiring ----------
     def enabled(self) -> bool:
@@ -114,15 +115,46 @@ class Keypad:
         return self._log("entry", result)
 
     # ---------- menu (2.2, 2.3) ----------
+    def _current(self) -> tuple[dict[str, str], str]:
+        """The keys and the spoken line of the menu the caller is in."""
+        if self.path:
+            sub = self.cfg.submenus[self.path[-1]]
+            return sub.keys, sub.line
+        return self.cfg.menu, self.cfg.menu_line
+
+    async def _say_menu(self) -> None:
+        _, line = self._current()
+        await self.c.tell_model(prompt.menu_prompt(line))
+
     async def _menu(self, digit: str) -> str:
-        route = self.cfg.menu.get(digit)
-        if not route:
+        cfg = self.cfg
+        keys, _ = self._current()
+        if digit == cfg.repeat_key and (cfg.submenus or digit not in keys):
+            await self._say_menu()
+            return self._log("menu", "repeat")
+        if digit == cfg.back_key and cfg.submenus and digit not in keys:
+            if self.path:
+                self.path.pop()
+                await self._say_menu()
+                return self._log("menu", "back")
+            await self._say_menu()
+            return self._log("menu", "repeat")
+        value = keys.get(digit)
+        if not value:
             await self.c.tell_model(prompt.KEYPAD_UNKNOWN_KEY)
             return self._log("menu", "unmapped_key")
+        sub = cfg.submenu_ref(value)
+        if sub:
+            self.path.append(sub)
+            await self._say_menu()
+            return self._log("menu", "submenu", depth=len(self.path))
+        route = value
         target = self.profile.transfer_targets[route]
         result = await self.c.route(route, source="keypad", reason="requested", summary=f"Pressed key for {target.label}")
         if result != "transferred":
             await self.c.tell_model(prompt.route_refused(result, target.spoken or target.label))
+        else:
+            self.path.clear()
         return self._log("menu", result, route=route)
 
     def _log(self, kind: str, outcome: str, **extra) -> str:

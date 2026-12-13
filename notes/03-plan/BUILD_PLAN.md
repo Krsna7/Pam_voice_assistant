@@ -75,7 +75,7 @@ Solid arrows are hard dependencies. Dotted arrows mean the later phase can start
 |---|---|---|---|---|---|
 | 0 | Stabilise what exists and build the test harness | 3 | 1 | 2 | 0 |
 | 1 | Business profile and call lifecycle | 23 | 7 | 14 | 2 |
-| 2 | Keypad, routing and handoff | 19 | 4 | 10 | 5 |
+| 2 | Keypad, routing and handoff | 18 | 4 | 9 | 5 |
 | 3 | Conversation intelligence and knowledge | 37 | 18 | 18 | 1 |
 | 4 | Action layer and integration framework | 30 | 11 | 15 | 4 |
 | 5 | Booking and scheduling | 18 | 4 | 6 | 8 |
@@ -91,9 +91,9 @@ Solid arrows are hard dependencies. Dotted arrows mean the later phase can start
 | U4 | UI track: bookings and analytics | 7 | 1 | 4 | 2 |
 | U5 | UI track: agency and business operations | 6 | 2 | 2 | 2 |
 | 11 | Scale and reliability | 6 | 1 | 2 | 3 |
-| | **Total to build** | **257** | | | |
+| | **Total to build** | **256** | | | |
 
-Already built (✅): 48. Partial items (◐) are included in their phase.
+Already built (✅): 49. Partial items (◐) are included in their phase.
 
 ## 5. Phases
 
@@ -196,7 +196,7 @@ Already built (✅): 48. Partial items (◐) are included in their phase.
 | 2.3 | One router shared by keypad and speech, with the verification gate | ✅ | M |
 | 2.4 | Multi-digit keypad entry (account number, phone) with `#` and timeout | ✅ | M |
 | 2.5 | Debounce and in-flight guard; log every press with an outcome | ✅ | M |
-| 2.6 | Multi-level menus (sub-menus, back, repeat) | ❌ | S |
+| 2.6 | Multi-level menus (sub-menus, back, repeat) | ✅ | S |
 | 1.18 | Voicemail and message taking, saved before confirming | ◐ | M |
 | 1.16 | Callback request when no human is available | ◐ | S |
 | 1.14 | Warm transfer (hold, brief the human, bridge) | ❌ | S |
@@ -225,6 +225,8 @@ Already built (✅): 48. Partial items (◐) are included in their phase.
 
 **Depends on:** phase 1 (profile and glossary), phase 2 (escalation)
 
+**Status (2026-12-13):** first slice built and verified offline: answers from the business's own FAQ (`answer_question`, no answer means a message or a person) and a scripted safety line for danger phrases. Not built: intent and slot filling, repair ladder, guardrails, injection defence, knowledge ingestion. See `PROGRESS.md`.
+
 **Exit gate:** Intent with confidence and a 'not sure' path. Slot filling asks only for missing fields. Numbers, dates, addresses and emails are read back and corrected. A question outside the knowledge base ends in a handoff, not a guess. Injection and guardrail tests pass.
 
 **Build notes:**
@@ -244,14 +246,14 @@ Already built (✅): 48. Partial items (◐) are included in their phase.
 | 12.9 | Proactive context: "I see an outage in your area" before the caller asks | ❌ | S |
 | 12.10 | Sentiment and frustration detection with escalation | ❌ | S |
 | 12.11 | Natural turn-taking, interruptions, back-channels | ◐ | S |
-| 4.4 | FAQ and knowledge-base lookup | ❌ | S |
+| 4.4 | FAQ and knowledge-base lookup | ◐ | S |
 | 4.5 | Per-caller context loaded before the call (name, account, open cases) | ❌ | S |
 | 4.6 | Structured data capture with read-back confirmation | ❌ | S |
 | 4.7 | Escalation on frustration or "I want a person" | ❌ | S |
 | 4.8 | Output guardrails (blocked terms, custom check) | ❌ | C |
 | 18.44 | Per-business knowledge ingestion (documents, website) into FAQs | ❌ | M |
-| 11.14 | Answers from a knowledge base with cited source | ❌ | M |
-| 15.1 | Answers grounded in tools and the knowledge base; "I don't know" leads to a human | ❌ | M |
+| 11.14 | Answers from a knowledge base with cited source | ◐ | M |
+| 15.1 | Answers grounded in tools and the knowledge base; "I don't know" leads to a human | ◐ | M |
 | 15.2 | Output guardrails (no promises, no legal or medical advice, no competitor talk) | ❌ | S |
 | 15.3 | Prompt-injection defence for spoken and tool-returned text | ❌ | M |
 | 15.4 | Policy checks on offers and prices from a single source of truth | ❌ | M |
@@ -266,7 +268,7 @@ Already built (✅): 48. Partial items (◐) are included in their phase.
 | 20.14 | Multiple speakers on the line (interpreter, family member, bystander): identify who is the caller and who is only helping | ❌ | S |
 | 20.15 | Venting and long-story handling: let the caller finish, summarize the ask back, then act | ❌ | S |
 | 20.16 | Tone adaptation by caller state (rushed, anxious, confused, angry): pace, length and wording change | ❌ | S |
-| 20.17 | Crisis and safety-of-life phrases (self-harm, violence, abuse, child safety, medical emergency) with a scripted response and immediate human or emergency handoff | ❌ | M |
+| 20.17 | Crisis and safety-of-life phrases (self-harm, violence, abuse, child safety, medical emergency) with a scripted response and immediate human or emergency handoff | ◐ | M |
 | 20.18 | Probing the AI and small talk: "are you a robot?", jokes, tests, "how's your day"; honest, brief, back to the task | ❌ | S |
 | 20.19 | Exception, negotiation and complaint-trigger requests ("make an exception", "I'll sue", "I'll report you"): no authority, take the request, escalate | ❌ | S |
 | 20.20 | Closing recap: what was done, what happens next, how to reach the business; offer a text or email confirmation | ❌ | S |

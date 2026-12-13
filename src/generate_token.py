@@ -43,6 +43,10 @@ def generate_token(room: str | None = None, participant: str = "user", agent_nam
     print(f"Room: {room}")
     print(f"Participant: {participant}")
     print(f"Agent: {agent_name}")
+    url = os.getenv("LIVEKIT_URL", "")
+    print(f"LiveKit URL: {url or '(LIVEKIT_URL is not set)'}")
+    if url:
+        print(f"Open once to prefill it: http://localhost:5500/test_client.html?url={url}")
     print(f"\nToken:\n{jwt}\n")
     print("=" * 70)
 

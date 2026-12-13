@@ -1,0 +1,32 @@
+# Phase 3 (first slice): answers from the business's own FAQ. Fictional business.
+id: S-301
+title: An insurance question is answered from the business's own text
+tags: [4.4, 15.1]
+profile: demo_dental
+steps:
+  - {tool: answer_question, args: ["Do you take my insurance?"], contains: "most major dental insurance"}
+expect: {faq_hits: 1, faq_misses: 0}
+---
+id: S-302
+title: A question the business has no answer for returns no_answer, not a guess
+tags: [15.1, 11.14]
+profile: demo_dental
+steps:
+  - {tool: answer_question, args: ["Do you do braces for adults?"], expect: no_answer}
+expect: {faq_hits: 0, faq_misses: 1}
+---
+id: S-303
+title: A parking question uses the parking entry and nothing else
+tags: [4.4]
+profile: demo_dental
+steps:
+  - {tool: answer_question, args: ["Where can I park my car?"], contains: "street parking"}
+expect: {faq_hits: 1}
+---
+id: S-304
+title: A question about children is matched by a caller's own words
+tags: [4.4]
+profile: demo_dental
+steps:
+  - {tool: answer_question, args: ["Can my toddler come for a visit?"], contains: "all ages"}
+expect: {faq_hits: 1}

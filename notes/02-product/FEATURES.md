@@ -52,7 +52,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 2.3 | One router shared by keypad and speech, with the verification gate | ✅ | Vobiz (idea), own | M |
 | 2.4 | Multi-digit keypad entry (account number, phone) with `#` and timeout | ✅ | own (the framework's `GetDtmfTask` needs the model and is beta), Bolna | M |
 | 2.5 | Debounce and in-flight guard; log every press with an outcome | ✅ | AIReceptionist | M |
-| 2.6 | Multi-level menus (sub-menus, back, repeat) | ❌ | LiveKit example, Vobiz | S |
+| 2.6 | Multi-level menus (sub-menus, back, repeat) | ✅ | LiveKit example, Vobiz | S |
 | 2.7 | Menu defined in config instead of the prompt | ✅ | AIReceptionist | S |
 | 2.8 | Send DTMF out to navigate another company's IVR | ❌ | Patter, AgentLine, Vobiz | C |
 | 2.9 | IVR loop detection and silence recovery (outbound) | ❌ | Patter | C |
@@ -84,7 +84,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 4.1 | Fixed Row 1 to 6 script with exact wording | ✅ | own | M |
 | 4.2 | Per-call result handed to the model (verified or not) | ✅ | own | M |
 | 4.3 | Flow defined as data and rendered into the prompt | ✅ | Dograh, AIReceptionist | S |
-| 4.4 | FAQ and knowledge-base lookup | ❌ | AIReceptionist, Dograh | S |
+| 4.4 | FAQ and knowledge-base lookup | ◐ | AIReceptionist, Dograh | S |
 | 4.5 | Per-caller context loaded before the call (name, account, open cases) | ❌ | Patter, Dograh | S |
 | 4.6 | Structured data capture with read-back confirmation | ❌ | AIReceptionist | S |
 | 4.7 | Escalation on frustration or "I want a person" | ❌ | Dograh QA tags | S |
@@ -194,7 +194,7 @@ Today the agent only routes. These are the tasks it would complete without a hum
 | 11.11 | Service activation, move or address change | ❌ | own | C |
 | 11.12 | Cancellation and retention flow, with human handoff for save offers | ❌ | own | C |
 | 11.13 | Account changes with confirmation (contact details, preferences) | ❌ | own | S |
-| 11.14 | Answers from a knowledge base with cited source | ❌ | AIReceptionist, Dograh, Bolna | M |
+| 11.14 | Answers from a knowledge base with cited source | ◐ | AIReceptionist, Dograh, Bolna | M |
 | 11.15 | Containment tracking: which intents the assistant resolved vs handed off | ❌ | Dograh dispositions | M |
 
 ## 12. Dialog intelligence
@@ -245,7 +245,7 @@ Today the agent only routes. These are the tasks it would complete without a hum
 
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
-| 15.1 | Answers grounded in tools and the knowledge base; "I don't know" leads to a human | ❌ | own | M |
+| 15.1 | Answers grounded in tools and the knowledge base; "I don't know" leads to a human | ◐ | own | M |
 | 15.2 | Output guardrails (no promises, no legal or medical advice, no competitor talk) | ❌ | Patter, Dograh spoken-text guard | S |
 | 15.3 | Prompt-injection defence for spoken and tool-returned text | ❌ | Patter (SSRF and allow-list ideas), own | M |
 | 15.4 | Policy checks on offers and prices from a single source of truth | ❌ | own | M |
@@ -417,7 +417,7 @@ What makes calls feel like real conversation: opening, turn-taking, repair, spee
 | 20.14 | Multiple speakers on the line (interpreter, family member, bystander): identify who is the caller and who is only helping | ❌ | own, Dograh (idea) | S |
 | 20.15 | Venting and long-story handling: let the caller finish, summarize the ask back, then act | ❌ | own, Dograh (idea) | S |
 | 20.16 | Tone adaptation by caller state (rushed, anxious, confused, angry): pace, length and wording change | ❌ | own, Dograh (idea) | S |
-| 20.17 | Crisis and safety-of-life phrases (self-harm, violence, abuse, child safety, medical emergency) with a scripted response and immediate human or emergency handoff | ❌ | own, Dograh (idea) | M |
+| 20.17 | Crisis and safety-of-life phrases (self-harm, violence, abuse, child safety, medical emergency) with a scripted response and immediate human or emergency handoff | ◐ | own, Dograh (idea) | M |
 | 20.18 | Probing the AI and small talk: "are you a robot?", jokes, tests, "how's your day"; honest, brief, back to the task | ❌ | own, Dograh (idea) | S |
 | 20.19 | Exception, negotiation and complaint-trigger requests ("make an exception", "I'll sue", "I'll report you"): no authority, take the request, escalate | ❌ | own, Dograh (idea) | S |
 | 20.20 | Closing recap: what was done, what happens next, how to reach the business; offer a text or email confirmation | ❌ | own, Dograh (idea) | S |

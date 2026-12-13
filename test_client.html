@@ -333,6 +333,17 @@
                 log(`SDK load warning: ${err.message}`, "error");
             }
         };
+
+        // Remember the LiveKit URL (or take it from ?url=wss://...), so it is typed once.
+        (function () {
+            const box = document.getElementById("wsUrl");
+            const fromLink = new URLSearchParams(location.search).get("url");
+            const saved = localStorage.getItem("livekitUrl");
+            if (fromLink) box.value = fromLink;
+            else if (saved) box.value = saved;
+            box.addEventListener("change", () => localStorage.setItem("livekitUrl", box.value.trim()));
+            if (fromLink) localStorage.setItem("livekitUrl", fromLink);
+        })();
     </script>
 </body>
 </html>

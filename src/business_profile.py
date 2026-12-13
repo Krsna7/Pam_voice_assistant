@@ -257,6 +257,36 @@ class Service(_Model):
     locations: list[str] = Field(default_factory=list)
 
 
+class Faq(_Model):
+    """One answer the business wrote. The assistant may only read these back, never improvise."""
+
+    id: str
+    question: str
+    answer: str
+    keywords: list[str] = Field(default_factory=list)  # other words callers use for the same thing
+    source: str = ""  # where the business keeps this (a page, a policy), for the record
+
+
+class Safety(_Model):
+    """Danger to life or safety, decided in code from what the caller says (feature 20.17).
+
+    The line is spoken at once and is never improvised. Numbers are for the business's country (defaults: US)."""
+
+    enabled: bool = True
+    emergency_number: str = "911"
+    crisis_line: str = "988"  # suicide and crisis line; set "" where there is none
+    line: str = ""  # replaces the built-in line
+    route: str = ""  # optionally also connect the caller to a person (a transfer target)
+
+    def spoken_line(self) -> str:
+        if self.line:
+            return self.line
+        text = f"If someone is in danger or this is a medical emergency, please hang up and call {self.emergency_number} right now."
+        if self.crisis_line:
+            text += f" If you are thinking about hurting yourself, you can call or text {self.crisis_line} at any hour."
+        return text
+
+
 class GlossaryEntry(_Model):
     term: str
     say_as: str = ""
@@ -269,22 +299,68 @@ class AfterHours(_Model):
     line: str = ""  # extra sentence the model says after announcing the hours
 
 
-class Keypad(_Model):
-    """Phone keypad (DTMF). `menu` maps a digit to a transfer target; the same checks as a spoken request apply."""
+class SubMenu(_Model):
+    """A keypad sub-menu: what the assistant says, and which key does what."""
 
-    menu: dict[str, str] = Field(default_factory=dict)  # "1" -> "billing"
+    line: str = ""  # what the assistant says when the caller opens it ("For sales press 1, for support press 2")
+    keys: dict[str, str] = Field(default_factory=dict)  # "1" -> "billing" (a transfer target) or "menu:<id>" (another sub-menu)
+
+
+_MENU_PREFIX = "menu:"
+_KEY_CHARS = set("0123456789*#")
+
+
+class Keypad(_Model):
+    """Phone keypad (DTMF). `menu` maps a digit to a transfer target, or to a sub-menu with "menu:<id>".
+    The same checks as a spoken request apply to every transfer."""
+
+    menu: dict[str, str] = Field(default_factory=dict)  # "1" -> "billing" or "menu:sales"
+    menu_line: str = ""  # what the assistant says to repeat the top menu
+    submenus: dict[str, SubMenu] = Field(default_factory=dict)
+    back_key: str = "*"  # inside a sub-menu: go up one level (at the top menu: repeat it)
+    repeat_key: str = "#"  # in a menu: say the current menu again
     number_entry: bool = False  # while the caller is being verified, digits are their phone number (end with #)
     debounce_s: float = Field(default=0.1, ge=0)  # a key repeated inside this time is a duplicate event, counted once
     entry_timeout_s: float = Field(default=4.0, gt=0)  # a number entry ends after this much quiet
     max_digits: int = Field(default=15, ge=1, le=20)
 
-    @field_validator("menu")
-    @classmethod
-    def _digits(cls, value):
-        for key in value:
-            if key not in set("0123456789*#") or len(key) != 1:
-                raise ValueError(f"keypad menu key {key!r} must be one of 0-9, * or #")
-        return value
+    @staticmethod
+    def submenu_ref(value: str) -> str:
+        """The sub-menu id a menu value points to, or "" when it is a transfer target."""
+        return value[len(_MENU_PREFIX):] if value.startswith(_MENU_PREFIX) else ""
+
+    def _check_keys(self, keys, where: str) -> None:
+        for key in keys:
+            if key not in _KEY_CHARS or len(key) != 1:
+                raise ValueError(f"keypad {where} key {key!r} must be one of 0-9, * or #")
+            if self.submenus and key in (self.back_key, self.repeat_key):
+                raise ValueError(f"keypad {where} key {key!r} is the back or repeat key")
+
+    @model_validator(mode="after")
+    def _digits(self):
+        for key in (self.back_key, self.repeat_key):
+            if key not in _KEY_CHARS or len(key) != 1:
+                raise ValueError(f"keypad back/repeat key {key!r} must be one of 0-9, * or #")
+        if self.back_key == self.repeat_key:
+            raise ValueError("keypad back_key and repeat_key must differ")
+        self._check_keys(self.menu, "menu")
+        for sid, sub in self.submenus.items():
+            self._check_keys(sub.keys, f"sub-menu {sid!r}")
+        for where, values in [("menu", self.menu.values())] + [(f"sub-menu {i!r}", s.keys.values()) for i, s in self.submenus.items()]:
+            for value in values:
+                ref = self.submenu_ref(value)
+                if ref and ref not in self.submenus:
+                    raise ValueError(f"keypad {where}: unknown sub-menu {ref!r}")
+        # a sub-menu must be reachable in at most 3 levels, and may not loop back into itself
+        def depth(sid: str, seen: tuple[str, ...]) -> int:
+            if sid in seen:
+                raise ValueError(f"keypad sub-menu {sid!r} loops back to itself")
+            kids = [self.submenu_ref(v) for v in self.submenus[sid].keys.values() if self.submenu_ref(v)]
+            return 1 + max((depth(k, seen + (sid,)) for k in kids), default=0)
+        for top in [self.submenu_ref(v) for v in self.menu.values() if self.submenu_ref(v)]:
+            if depth(top, ()) > 3:
+                raise ValueError("keypad menus nest more than 3 levels deep")
+        return self
 
 
 class Messages(_Model):
@@ -348,6 +424,8 @@ class BusinessProfile(_Model):
     entry_verified: str = ""  # first row for a verified caller (default: the first row)
     entry_unverified: str = ""  # first row when the caller still has to be verified
     glossary: list[GlossaryEntry] = Field(default_factory=list)
+    faqs: list[Faq] = Field(default_factory=list)
+    safety: Safety = Field(default_factory=Safety)
     limits: Limits = Field(default_factory=Limits)
     keypad: Keypad = Field(default_factory=Keypad)
     messages: Messages = Field(default_factory=Messages)
@@ -365,9 +443,15 @@ class BusinessProfile(_Model):
             raise ValueError("after_hours.route must be a transfer target")
         if self.after_hours.mode == "message" and not self.messages.enabled:
             raise ValueError("after_hours.mode 'message' needs messages.enabled")
-        for digit, route in self.keypad.menu.items():
-            if route not in routes:
+        all_keys = list(self.keypad.menu.items()) + [kv for sub in self.keypad.submenus.values() for kv in sub.keys.items()]
+        for digit, route in all_keys:
+            if not Keypad.submenu_ref(route) and route not in routes:
                 raise ValueError(f"keypad key {digit!r}: unknown transfer target {route!r}")
+        ids = [f.id for f in self.faqs]
+        if len(ids) != len(set(ids)):
+            raise ValueError("faqs: duplicate id")
+        if self.safety.route and self.safety.route not in routes:
+            raise ValueError("safety.route must be a transfer target")
         if self.escalation.route and self.escalation.route not in routes:
             raise ValueError("escalation.route must be a transfer target")
         for row in self.flow:
