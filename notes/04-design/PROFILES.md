@@ -1,0 +1,93 @@
+---
+tags: [design, how-to]
+---
+
+# Writing a business profile
+
+A profile is one YAML file in `profiles/`. It describes everything that makes one business different: no code change is needed to add a business. The worker validates every profile at startup and refuses to start if one is wrong, with the file name and the problem.
+
+Start from `profiles/demo_dental.yaml` (fictional, with hours and an on-call route) or `profiles/frontier_telecom.yaml` (verifies callers and routes them). Files whose names start with `_` are ignored, so use `_template.yaml` for drafts.
+
+**Never put a real phone number in a profile.** Name an environment variable (`number_env`, `direct_env`) and set it in `.env`. A test fails if a transfer target has a literal `number`.
+
+## How a profile is used
+```mermaid
+flowchart LR
+    F["profiles/name.yaml"] --> V{"Valid?"}
+    V -- no --> S["Worker refuses to start and names the file and field"]
+    V -- yes --> R["Registry: by id and by dialed number"]
+    R --> C["Call arrives"]
+    C --> X["Profile chosen by dialed number"]
+    X --> A["Prompt and opening line"]
+    X --> B["Tools: verification, transfer, hours, services"]
+    X --> D["Limits and voice"]
+```
+
+## What a profile contains
+```mermaid
+flowchart TD
+    P["Profile"] --> I["Identity: id, tenant, name, numbers, default"]
+    P --> W["Wording: greeting, disclosure, glossary, languages, voice"]
+    P --> H["Hours: weekly, holidays, closures, after-hours"]
+    P --> T["Transfer targets and fallback"]
+    P --> O["Locations and services"]
+    P --> Fl["Flow: rows and rules"]
+    P --> Lm["Limits and turn settings"]
+    P --> Vr["Verification"]
+    T --> H2["A team's own hours"]
+    Fl --> T
+```
+
+## Fields
+
+| Field | Meaning |
+|---|---|
+| `id`, `tenant_id`, `name`, `industry` | Identity. `tenant_id` defaults to `id` and appears in the call summary |
+| `numbers` | Numbers callers dial to reach this business (E.164). Each may belong to only one profile |
+| `default` | `true` on at most one profile: used when the dialed number matches none |
+| `languages` | First is the starting language; others are switched to on request |
+| `voice` | `persona`, `assistant_name`, `pace` (`normal` or `slow`), and a voice per provider (`openai_voice`, `gpt_live_voice`, `gemini_voice`, `nova_voice`). Empty falls back to the environment variable |
+| `disclosure` | `ai_line` and `recording_line` (said before the greeting), `recording_objection` (`continue_unrecorded` or `handoff`), `ai_objection` (`handoff` or `continue`) |
+| `greeting` | `verified`, `unverified`, and optional `after_hours`, `holiday`, `closure`. Placeholders: `{next_open}`, `{holiday}`, `{banner}`. A template that needs `{next_open}` is skipped if no opening time is known |
+| `verification` | `required` (default `true`), `registry_file` (this tenant's own CSV), `ask_line` |
+| `hours` | `timezone`, `weekly` (`mon`..`sun`, each a list like `"08:00-17:00"`), `holidays` (date, name, optional hours), `closures` (start, end, message), `always_open` |
+| `after_hours` | `mode: inform` (say when you open) or `route` (offer one transfer target, set `route`), and an extra `line` for the model |
+| `locations` | `id`, `name`, `address`, own `hours`, numbers |
+| `services` | `id`, `name`, `aliases`, `duration_min`, `price`, `prerequisites`, `locations` |
+| `transfer_targets` | Per route: `label`, `spoken` (how the assistant names the team), `number_env`, `direct` / `direct_env` (read out if a transfer drops), `announce`, `hours` (a closed team cannot be transferred to), `location` |
+| `fallback_route` | Where the call goes if the model fails or the call runs too long. Must be a transfer target |
+| `flow`, `entry_verified`, `entry_unverified` | The conversation as rows (below) |
+| `glossary` | `term`, `say_as` (pronunciation), `note` |
+| `limits` | `max_call_seconds`, `silence_timeout_s`, `silence_reprompts`, `hold_seconds`, `max_phone_attempts`. An environment variable of the same purpose (for example `MAX_CALL_SECONDS`) overrides it |
+| `turns` | `protect_opening`, `interruption_min_duration_s`, `interruption_min_words`. **Planned** (1.25): a sensitivity per speech model, for example OpenAI eagerness `low`, `medium`, `high`, and the Gemini activity-detection sensitivity. Not in the schema yet |
+| `extra_rules` | Extra lines added to the prompt for this business |
+
+## The flow
+A row is a step with an optional exact line to ask or say, and rules for what to do next:
+
+```yaml
+flow:
+  - id: row3
+    title: "Row 3 (routing)"
+    rules:
+      - when: "Unavailable internet"
+        say: "Please give me a moment while I transfer your call. If it is disconnected, call {direct.tso}"
+        transfer: tso          # a key of transfer_targets
+      - {when: "Cable TV", goto: row4}
+```
+`{direct.<route>}` is replaced with that target's direct number. Unknown `goto` or `transfer` values are rejected at load time. A profile that verifies callers needs `entry_unverified`.
+
+## Rules for wording
+- One question per `ask`. Do not end a line with "anything else?". A test checks every shipped profile for both.
+- Say-exactly lines are for legal and compliance wording, and for lines whose wording matters. Everything else, describe as a goal in `note`, so the call sounds natural.
+- Hours are never written into the prompt text by hand. They come from `hours`, and the model reads them through the `business_hours` tool.
+
+## Checking a profile
+```bash
+python -m pytest -q tests/test_phase1.py
+python evals/runner.py
+```
+To try a profile quickly in code: `ProfileRegistry(Path("profiles"))` loads and validates all of them.
+
+## Related
+[ARCHITECTURE](ARCHITECTURE.md) · [RUNBOOK](../05-operations/RUNBOOK.md) · [PROGRESS](../03-plan/PROGRESS.md) · [INDUSTRY_CATALOG](../02-product/INDUSTRY_CATALOG.md) (what each industry's profile should hold) · [FEATURES](../02-product/FEATURES.md) · [0001](decisions/0001-profiles-are-yaml-data.md) · [0002](decisions/0002-code-decides-the-model-speaks.md) · [DESIGN_INDEX](DESIGN_INDEX.md)

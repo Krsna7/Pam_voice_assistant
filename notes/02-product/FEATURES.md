@@ -1,11 +1,15 @@
+---
+tags: [plan, features]
+---
+
 # Feature catalog
 
-Master list of every feature for the business voice assistant, built 2026-12-12 from this codebase and the eight open-source repos in `docs/OPEN_SOURCE_LANDSCAPE.md`.
+Master list of every feature for the business voice assistant, built 2026-12-12 from this codebase and the eight open-source repos in `notes/07-research/OPEN_SOURCE_LANDSCAPE.md`.
 Work items and priorities are in `TODO.md`; this file is the product view.
 
 **Scope.** Today the product is a **call-routing IVR**: it verifies the caller and transfers them. Sections 1 to 10 cover that IVR and the product around it. Section 19 adds the business portal and agency console, built in parallel. Sections 11 to 16 describe what a **full voice assistant** adds: resolving requests on its own, handling a real conversation, taking safe actions, handing off with context, and staying accurate. Nothing in sections 11 to 16 exists yet except the partial items marked ◐.
 
-**Status:** ✅ built (seen in the code) · ◐ partial · ❌ not started
+**Status:** ✅ built (present in the code; Phase 0 and 1 items also pass offline tests, and none has run on a live call yet; see `PROGRESS.md`) · ◐ partial · ❌ not started
 **Source:** *own* = we build it · otherwise the repo whose design to follow (AIReceptionist is AGPL: ideas only)
 **Tier:** **M** must-have for launch · **S** should-have · **C** could-have / later
 
@@ -21,20 +25,22 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 1.6 | Maximum call length, then transfer to TSO | ✅ | own | M |
 | 1.7 | Model failure at start or mid-call, then transfer to TSO | ✅ | own | M |
 | 1.8 | Cold transfer by SIP REFER, after the hold message finishes | ✅ | own | M |
-| 1.9 | Guard against a second transfer while one is running | ❌ | Bolna, SmartCall | M |
-| 1.10 | Structured transfer results (transferred, refused, no target, carrier rejected, already running) | ◐ | AIReceptionist | M |
-| 1.11 | Timeouts on every LiveKit API call | ❌ | AIReceptionist | M |
-| 1.12 | Recovery from transient model errors (filler, one retry, cap) | ❌ | AIReceptionist | M |
-| 1.13 | Second-model fallback before transferring | ❌ | Patter, Dograh | S |
-| 1.14 | Warm transfer (hold, brief the human, bridge) | ❌ | Patter, Dograh | S |
+| 1.9 | Guard against a second transfer while one is running | ✅ | Bolna, SmartCall | M |
+| 1.10 | Structured transfer results (transferred, refused, no target, carrier rejected, already running) | ✅ | AIReceptionist | M |
+| 1.11 | Timeouts on every LiveKit API call | ✅ | AIReceptionist | M |
+| 1.12 | Recovery from transient model errors (filler, one retry, cap) | ✅ | AIReceptionist | M |
+| 1.13 | Second-model fallback before transferring | ❌ | LiveKit fallback adapter, Patter, Dograh | S |
+| 1.14 | Warm transfer (hold, brief the human, bridge) | ❌ | LiveKit WarmTransferTask, Patter, Dograh | S |
 | 1.15 | Transfer-then-resume (AI takes the caller back) | ❌ | SmartCall | C |
 | 1.16 | Callback request when no human is available | ❌ | own | S |
 | 1.17 | Queue and hold music while waiting | ❌ | Dograh | C |
 | 1.18 | Voicemail and message taking, saved before confirming | ❌ | AIReceptionist | M |
-| 1.19 | Business hours, holidays, after-hours routing | ❌ | AIReceptionist | M |
-| 1.20 | Noise cancellation on phone audio | ✅ | own | M |
-| 1.21 | Tunable barge-in and turn-taking for phone audio | ❌ | AgentLine, Patter, Bolna | S |
-| 1.22 | Language detection and switching | ❌ | Bolna, Dograh | S |
+| 1.19 | Business hours, holidays, after-hours routing | ✅ | AIReceptionist | M |
+| 1.20 | Noise cancellation on phone audio (today the general model; see 1.24) | ✅ | own, LiveKit noise-cancellation plugin | M |
+| 1.24 | Selectable noise-cancellation model per call (the telephony model for phone callers, off, or a general one) and a startup check that it works on the server in use (self-hosted or LiveKit Cloud) | ❌ | own, LiveKit noise-cancellation plugin | S |
+| 1.25 | Per-profile turn sensitivity for each speech model (OpenAI eagerness, Gemini activity detection, Nova turn detection) | ❌ | own, LiveKit realtime plugins | S |
+| 1.21 | Tunable barge-in and turn-taking for phone audio | ❌ | LiveKit interruption detector, SmartCall, AgentLine, Patter, Bolna | S |
+| 1.22 | Language detection and switching | ◐ | Bolna, Dograh | S |
 | 1.23 | Echo cancellation and bystander-voice filtering | ❌ | SmartCall | C |
 
 ## 2. IVR and keypad
@@ -44,10 +50,10 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 2.1 | Scripted menu: verify, then route to PTS, TSO or billing | ✅ | own | M |
 | 2.2 | DTMF input (menu digits) | ❌ | AIReceptionist, Bolna, Vobiz | M |
 | 2.3 | One router shared by keypad and speech, with the verification gate | ❌ | Vobiz (idea), own | M |
-| 2.4 | Multi-digit keypad entry (account number, phone) with `#` and timeout | ❌ | Bolna, AIReceptionist | M |
+| 2.4 | Multi-digit keypad entry (account number, phone) with `#` and timeout | ❌ | LiveKit GetDtmfTask, Bolna | M |
 | 2.5 | Debounce and in-flight guard; log every press with an outcome | ❌ | AIReceptionist | M |
-| 2.6 | Multi-level menus (sub-menus, back, repeat) | ❌ | Vobiz | S |
-| 2.7 | Menu defined in config instead of the prompt | ❌ | AIReceptionist | S |
+| 2.6 | Multi-level menus (sub-menus, back, repeat) | ❌ | LiveKit example, Vobiz | S |
+| 2.7 | Menu defined in config instead of the prompt | ✅ | AIReceptionist | S |
 | 2.8 | Send DTMF out to navigate another company's IVR | ❌ | Patter, AgentLine, Vobiz | C |
 | 2.9 | IVR loop detection and silence recovery (outbound) | ❌ | Patter | C |
 
@@ -56,7 +62,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
 | 3.1 | Caller-ID verification before the model speaks | ✅ | own | M |
-| 3.2 | NANP-only number rule shared by agent and backend | ✅ | own | M |
+| 3.2 | Phone numbers compared in E.164 (any country) by agent and backend, with `DEFAULT_COUNTRY_CODE` | ✅ | own | M |
 | 3.3 | Two spoken-number attempts, enforced in code | ✅ | own | M |
 | 3.4 | No transfer until verified or attempts used | ✅ | own | M |
 | 3.5 | Fail closed when call state is missing | ✅ | own | M |
@@ -68,6 +74,8 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 3.11 | SSRF guard for tool webhooks | ❌ | Patter | C |
 | 3.12 | Carrier webhook signature verification (if webhooks are added) | ❌ | Patter | C |
 | 3.13 | Secrets in a manager, key rotation | ◐ | own | S |
+| 3.14 | Per-country phone-number validation (a phone-number library) when non-US markets start | ❌ | own | C |
+| 3.15 | Encrypted storage of a client's calendar and CRM tokens, with a signed OAuth state and refresh | ❌ | Hiberius (MIT) | M |
 
 ## 4. Conversation and knowledge
 
@@ -75,7 +83,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 |---|---|---|---|---|
 | 4.1 | Fixed Row 1 to 6 script with exact wording | ✅ | own | M |
 | 4.2 | Per-call result handed to the model (verified or not) | ✅ | own | M |
-| 4.3 | Flow defined as data and rendered into the prompt | ❌ | Dograh, AIReceptionist | S |
+| 4.3 | Flow defined as data and rendered into the prompt | ✅ | Dograh, AIReceptionist | S |
 | 4.4 | FAQ and knowledge-base lookup | ❌ | AIReceptionist, Dograh | S |
 | 4.5 | Per-caller context loaded before the call (name, account, open cases) | ❌ | Patter, Dograh | S |
 | 4.6 | Structured data capture with read-back confirmation | ❌ | AIReceptionist | S |
@@ -89,7 +97,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
 | 5.1 | Place a call and run the agent | ◐ (trunk script only) | Vobiz `make_call.py`, Dograh | C |
-| 5.2 | Voicemail and screener detection | ❌ | Dograh, Bolna, AgentLine | C |
+| 5.2 | Voicemail and screener detection | ❌ | LiveKit answering-machine detection, Dograh (test corpus) | C |
 | 5.3 | Leave a configured voicemail message | ❌ | Dograh | C |
 | 5.4 | Campaigns: lists, retries, scheduling | ❌ | Dograh | C |
 | 5.5 | Concurrency limits and rate limiting | ❌ | Dograh | C |
@@ -100,8 +108,8 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
-| 6.1 | Recording consent line before the greeting | ❌ | AIReceptionist | M |
-| 6.2 | AI disclosure where required | ❌ | own | M |
+| 6.1 | Recording consent line before the greeting | ✅ | AIReceptionist | M |
+| 6.2 | AI disclosure where required | ✅ | own | M |
 | 6.3 | Retention and deletion for recordings and transcripts | ❌ | AIReceptionist | M |
 | 6.4 | No phone numbers in summary logs | ✅ | own | M |
 | 6.5 | Audit log of data access | ❌ | own | S |
@@ -116,7 +124,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 7.3 | Call outcome code, separate from end reason | ❌ | Dograh | S |
 | 7.4 | Post-call quality tags (dead air, repeated question, frustrated caller) | ❌ | Dograh | S |
 | 7.5 | One summary per call, capped by a timeout | ❌ | AIReceptionist | S |
-| 7.6 | Scripted-call evals across all four providers | ❌ | Patter | M |
+| 7.6 | Scripted-call evals across all four providers | ◐ | LiveKit evals and simulation, own offline runner, Patter | M |
 | 7.7 | Latency benchmark with stated scope | ❌ | SmartCall | S |
 | 7.8 | Load test for concurrent calls | ❌ | SmartCall | S |
 | 7.9 | Dashboard: volume, transfer rate, verification rate, fallbacks | ❌ | Dograh, Patter | S |
@@ -135,7 +143,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 | 8.4 | Outbound webhooks for call events, with retries | ❌ | Dograh | S |
 | 8.5 | CRM and ticketing (Salesforce, Zendesk, HubSpot, ServiceNow) | ❌ | own | S |
 | 8.6 | SMS and email follow-ups | ❌ | AIReceptionist | S |
-| 8.7 | Calendar and payments | ❌ | AIReceptionist | C |
+| 8.7 | Calendar and payments | ❌ | Hiberius (MIT), AIReceptionist (idea) | C |
 | 8.8 | Public API and SDK to start calls and read results | ❌ | Dograh, AgentLine | C |
 | 8.9 | MCP access for AI coding tools | ❌ | Dograh, AgentLine | C |
 | 8.10 | Tool circuit breaker for external calls | ❌ | Patter | S |
@@ -158,7 +166,7 @@ Work items and priorities are in `TODO.md`; this file is the product view.
 
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
-| 10.1 | Multi-tenant: many businesses, each with numbers, prompts, hours, targets | ❌ | AIReceptionist (idea) | C* |
+| 10.1 | Multi-tenant: many businesses, each with numbers, prompts, hours, targets | ◐ | AIReceptionist (idea) | C* |
 | 10.2 | Admin console to edit flows, hours, targets, with versions and rollback | ❌ | Dograh | C* |
 | 10.3 | Test sandbox (browser call and text chat on a draft config) | ◐ (browser call only) | Dograh | S |
 | 10.4 | Roles and single sign-on | ❌ | Dograh | C* |
@@ -205,8 +213,8 @@ Today the agent only routes. These are the tasks it would complete without a hum
 | 12.10 | Sentiment and frustration detection with escalation | ❌ | Dograh QA tags | S |
 | 12.11 | Natural turn-taking, interruptions, back-channels | ◐ (model defaults) | AgentLine, Patter | S |
 | 12.12 | Voice and persona choice, consistent tone, short spoken answers | ◐ | own | S |
-| 12.13 | Accessibility: slower speech, simpler wording, longer silence tolerance | ❌ | own | S |
-| 12.14 | Multiple languages in one call | ❌ | Bolna | S |
+| 12.13 | Accessibility: slower speech, simpler wording, longer silence tolerance | ◐ | own | S |
+| 12.14 | Multiple languages in one call | ◐ | Bolna | S |
 
 ## 13. Actions and authorization
 
@@ -238,7 +246,7 @@ Today the agent only routes. These are the tasks it would complete without a hum
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
 | 15.1 | Answers grounded in tools and the knowledge base; "I don't know" leads to a human | ❌ | own | M |
-| 15.2 | Output guardrails (no promises, no legal or medical advice, no competitor talk) | ❌ | Patter | S |
+| 15.2 | Output guardrails (no promises, no legal or medical advice, no competitor talk) | ❌ | Patter, Dograh spoken-text guard | S |
 | 15.3 | Prompt-injection defence for spoken and tool-returned text | ❌ | Patter (SSRF and allow-list ideas), own | M |
 | 15.4 | Policy checks on offers and prices from a single source of truth | ❌ | own | M |
 | 15.5 | Red-team test set (confused, angry, adversarial callers) | ❌ | Patter evals | S |
@@ -260,16 +268,16 @@ Today the agent only routes. These are the tasks it would complete without a hum
 
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
-| 17.1 | After-hours mode: answer, book or take a message when the business is closed | ❌ | VoiceFleet, 3CX posting | M |
-| 17.2 | Booking writeback: availability, book, move, cancel, with confirmation and clean structured data | ❌ | UK dental posting, AI Weekly | M |
+| 17.1 | After-hours mode: answer, book or take a message when the business is closed | ◐ | VoiceFleet, 3CX posting | M |
+| 17.2 | Booking writeback: availability, book, move, cancel, with confirmation and clean structured data | ❌ | Hiberius (MIT), LiveKit Calendar protocol, UK dental posting, AI Weekly | M |
 | 17.3 | Overflow handling when staff are busy | ❌ | 3CX posting | S |
 | 17.4 | Fallback routing during an AI or platform outage (call forwarding to a human number) | ◐ (model failure transfers to TSO; platform outage not covered) | 3CX posting | M |
-| 17.5 | Identify as an automated assistant at the start of the call | ❌ | 3CX, Dutch posting | M |
+| 17.5 | Identify as an automated assistant at the start of the call | ✅ | 3CX, Dutch posting | M |
 | 17.6 | Intent routing without numbered menus, with named-staff requests | ◐ (fixed Row 3 routing) | 3CX posting | S |
-| 17.7 | Greeting audio cached and short; barge-in off for the first seconds | ❌ | Dograh data | M |
+| 17.7 | Greeting audio cached and short; barge-in off for the first seconds | ◐ | Dograh data | M |
 | 17.8 | Latency budget with monitoring (alert above about 1.8 s) | ❌ | Loquent, VoiceFleet | M |
-| 17.9 | Filler line or pre-recorded clip while a slow tool runs | ❌ | Dograh data | S |
-| 17.10 | Custom speech vocabulary for the business (names, products, terms) and a "transcripts may contain errors" prompt rule | ❌ | Dograh data | S |
+| 17.9 | Filler line or pre-recorded clip while a slow tool runs | ❌ | LiveKit `RunContext.with_filler` | S |
+| 17.10 | Custom speech vocabulary for the business (names, products, terms) and a "transcripts may contain errors" prompt rule | ◐ | Dograh data | S |
 | 17.11 | Graduated silence handling (filler, "still there?", offer a choice, then close) | ◐ (one reprompt then hang up) | Dograh data | S |
 | 17.12 | Wording audit: no reflexive "anything else?", no menu-style capability lists | ❌ | Loquent | S |
 | 17.13 | Escalate after two confused exchanges; angry callers go to a human | ❌ | Loquent, forum summaries | M |
@@ -288,6 +296,7 @@ Today the agent only routes. These are the tasks it would complete without a hum
 | 17.26 | Security assessment pack (pen-test report, data-flow diagram, access controls) | ❌ | pen-test posting | S |
 | 17.27 | Native-speaker test calls and a regression set per language | ❌ | tester posting | C |
 | 17.28 | Business-system integrations library (booking, CRM, ticketing) with per-vendor connectors | ❌ | VoiceFleet, postings | M |
+| 17.29 | Load tools on demand for packs with many tools (never the only route to a gated tool) | ❌ | LiveKit ToolSearchToolset | C |
 
 ## 18. Cross-industry capabilities (see `INDUSTRY_CATALOG.md`)
 
@@ -296,8 +305,8 @@ Reusable building blocks that industry packs combine. Tier is set by how many of
 | # | Feature | Status | Source | Tier |
 |---|---|---|---|---|
 | 18.1 | Book with a specific provider, technician, room or resource | ❌ | industry packs | M |
-| 18.2 | Multi-location: per-location hours, numbers and routing | ❌ | industry packs | M |
-| 18.3 | Service catalog: durations, prices, prerequisites, who can perform | ❌ | industry packs | M |
+| 18.2 | Multi-location: per-location hours, numbers and routing | ✅ | industry packs | M |
+| 18.3 | Service catalog: durations, prices, prerequisites, who can perform | ✅ | industry packs | M |
 | 18.4 | New vs existing customer branching | ❌ | industry packs | M |
 | 18.5 | Waitlist and cancellation backfill | ❌ | industry packs | M |
 | 18.6 | Recurring appointments and series | ❌ | industry packs | C |
@@ -326,13 +335,13 @@ Reusable building blocks that industry packs combine. Tier is set by how many of
 | 18.29 | Caller history recognition (welcome back, last visit) | ❌ | industry packs | M |
 | 18.30 | Sensitive-topic policy: no medical, legal or financial advice; scripted disclaimers | ❌ | industry packs | M |
 | 18.31 | VIP and priority-caller routing | ❌ | industry packs | S |
-| 18.32 | Closure, holiday and emergency-banner announcements | ❌ | industry packs | S |
+| 18.32 | Closure, holiday and emergency-banner announcements | ✅ | industry packs | S |
 | 18.33 | Post-call survey by voice | ❌ | industry packs | C |
 | 18.34 | Class, event and tour registration | ❌ | industry packs | S |
 | 18.35 | Membership and subscription changes | ❌ | industry packs | S |
 | 18.36 | Outage and incident announcements | ❌ | industry packs | S |
 | 18.37 | Arrival-window notifications (outbound) | ❌ | industry packs | S |
-| 18.38 | Pronunciation and glossary dictionary per business | ❌ | industry packs | M |
+| 18.38 | Pronunciation and glossary dictionary per business | ✅ | industry packs | M |
 | 18.39 | Presence-aware transfer (only to staff who are available) | ❌ | industry packs | S |
 | 18.40 | Voicemail transcription and routing | ❌ | industry packs | C |
 | 18.41 | Recording pause during sensitive capture | ❌ | industry packs | S |
@@ -386,17 +395,55 @@ The screens a business owner, their staff and your agency use. They are the user
 | 19.34 | White-label branding and custom domain | ❌ | own | C |
 | 19.35 | Accessible, mobile-friendly UI; translated UI for non-English markets | ❌ | own | S |
 
+## 20. Conversation craft (see `CONVERSATION_SCENARIOS.md`)
+
+What makes calls feel like real conversation: opening, turn-taking, repair, speech style, safety language and closing. Added after a review of real-world call scenarios and Dograh's conversation design. Phases are in `BUILD_PLAN.md`.
+
+| # | Feature | Status | Source | Tier |
+|---|---|---|---|---|
+| 20.1 | Protected opening: caller speech during the greeting is kept and answered, and a short "hello?" does not cancel or garble the greeting | ◐ | own, Dograh (idea) | M |
+| 20.2 | Hold and wait handling: "hold on", "one sec", "let me find it" pause the silence timers; the agent waits patiently, then resumes where it was | ✅ | own, Dograh (idea) | M |
+| 20.3 | Back-channel versus real interruption: "uh-huh", "yeah", "okay" do not stop the agent; a real interruption does | ◐ | own, Dograh (idea) | S |
+| 20.4 | Dead-air and connection-check recovery: "hello? are you there?" gets an immediate answer; long gaps are detected and repaired | ◐ | own, Dograh (idea) | M |
+| 20.5 | Abrupt goodbye and call-end detection: "that's all", "bye" mid-sentence, goodbye loops; the agent stops talking once the caller has said goodbye | ✅ | own, Dograh (idea) | M |
+| 20.6 | Wrong-number and wrong-business detection: the caller dialed the wrong place; say so kindly and end or redirect | ◐ | own, Dograh (idea) | S |
+| 20.7 | Conversation style policy: contractions, short turns, one question per turn, every turn ends with a question or clear cue, no repeated stock phrases, no reflexive "anything else?"; measured in evals | ◐ | own, Dograh (idea) | M |
+| 20.8 | Recording and AI objection handling: "don't record me", "I won't talk to a robot" are honored (continue without recording, or hand off) | ◐ | own, Dograh (idea) | M |
+| 20.9 | Repair ladder when the agent does not understand: ask again, rephrase, ask to spell or use the keypad, then offer a person; never the same question three times | ❌ | own, Dograh (idea) | M |
+| 20.10 | Spoken style for numbers, dates, times and addresses: digits grouped naturally, dates said as people say them, only critical values read back, keypad offered for long IDs | ❌ | own, Dograh (idea) | M |
+| 20.11 | Relative date and time resolution in code ("next Friday", "a week from Tuesday", "tomorrow morning") with timezones, and the resolved day read back | ❌ | own, Dograh (idea) | M |
+| 20.12 | Spoken option presentation: two or three options at a time, ask which, never read a long list | ❌ | own, Dograh (idea) | S |
+| 20.13 | Digression stack: answer a side question or detour, then return to the step the caller left | ❌ | own, Dograh (idea) | M |
+| 20.14 | Multiple speakers on the line (interpreter, family member, bystander): identify who is the caller and who is only helping | ❌ | own, Dograh (idea) | S |
+| 20.15 | Venting and long-story handling: let the caller finish, summarize the ask back, then act | ❌ | own, Dograh (idea) | S |
+| 20.16 | Tone adaptation by caller state (rushed, anxious, confused, angry): pace, length and wording change | ❌ | own, Dograh (idea) | S |
+| 20.17 | Crisis and safety-of-life phrases (self-harm, violence, abuse, child safety, medical emergency) with a scripted response and immediate human or emergency handoff | ❌ | own, Dograh (idea) | M |
+| 20.18 | Probing the AI and small talk: "are you a robot?", jokes, tests, "how's your day"; honest, brief, back to the task | ❌ | own, Dograh (idea) | S |
+| 20.19 | Exception, negotiation and complaint-trigger requests ("make an exception", "I'll sue", "I'll report you"): no authority, take the request, escalate | ❌ | own, Dograh (idea) | S |
+| 20.20 | Closing recap: what was done, what happens next, how to reach the business; offer a text or email confirmation | ❌ | own, Dograh (idea) | S |
+| 20.21 | Privacy check before sensitive details on speaker or in public ("is it OK to talk about this now?") | ❌ | own, Dograh (idea) | S |
+| 20.22 | Repeat-contact and return-call recognition: "I already called about this", or a caller returning our missed call or voicemail | ❌ | own, Dograh (idea) | S |
+| 20.23 | Prompt quality lint: instruction collisions, a success-criteria section, one tool one job, overuse of fixed scripts | ❌ | own, Dograh (idea) | S |
+| 20.24 | Conversation metrics: talk ratio, interruptions, repeated questions, silence gaps, "can you hear me" count, turn length | ❌ | own, Dograh (idea) | S |
+| 20.25 | Hybrid pre-recorded key lines (greeting, disclosure, closings) with a cloned voice for the rest | ❌ | own, Dograh (idea) | C |
+| 20.26 | Model-initiated end of call in any language, behind code guards (no end during a transfer or hold) | ❌ | LiveKit EndCallTool | S |
+
 ## Counts
 | Status | Features |
 |---|---|
-| ✅ built | 25 |
-| ◐ partial | 16 |
-| ❌ not started | 233 |
-| **Total** | **274** |
+| ✅ built | 41 |
+| ◐ partial | 29 |
+| ❌ not started | 235 |
+| **Total** | **305** |
 
 Must-have (M) not yet built: filter the tables above for Tier = M and Status = ❌ or ◐. Sections 11 to 15 add the most must-haves.
 
 ## Notes
-- Statuses reflect the code I read on 2026-12-12; I did not run the project or its tests, so "built" means present in the code, not verified in production.
+- Statuses were first set from the code read on 2026-12-12 and updated on 2026-12-13 for Phases 0 and 1 from `PROGRESS.md`. "Built" means present in the code and passing offline tests, not verified on a live call.
+- Source cells name the better implementation found in the second research pass (`BETTER_IMPLEMENTATIONS.md`) where one exists.
+- This file is hand-maintained. `BUILD_PLAN.md` is generated from it by `tools/plan.py` (see `tools/README.md`).
 - Source repos are design references. Only MIT, BSD-2 and Apache-2.0 code may be copied (with notices). Do not copy AIReceptionist code (AGPL-3.0).
 - Features 1.9 and 1.10 and 1.11 are fixes to existing behavior as much as new features.
+
+## Related
+[BUILD_PLAN](../03-plan/BUILD_PLAN.md) (when each feature is built) · [PROGRESS](../03-plan/PROGRESS.md) (what is built) · [INDUSTRY_CATALOG](INDUSTRY_CATALOG.md) · [BUSINESS_NEEDS](../01-business/BUSINESS_NEEDS.md) · [REUSE_MAP](../07-research/REUSE_MAP.md) · [CONVERSATION_SCENARIOS](../06-testing/CONVERSATION_SCENARIOS.md) · [PRODUCT_INDEX](PRODUCT_INDEX.md)

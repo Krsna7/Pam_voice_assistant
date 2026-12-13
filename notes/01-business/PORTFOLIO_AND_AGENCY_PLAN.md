@@ -1,9 +1,13 @@
+---
+tags: [plan, business]
+---
+
 # Portfolio project and agency plan
 
 Written for the founder of a voice-assistant agency. Goal: one common, reusable project that proves you can serve any business's voice-assistant need, shown on Upwork, and that doubles as the agency's delivery platform.
 
 **Context:** US first; Canada, EU, UK, Australia and the Middle East soon after; voice only for now.
-**Basis:** `docs/BUSINESS_NEEDS.md` (what buyers ask for) and `docs/FEATURES.md` (feature catalog). Estimates below are my rough guesses, not measured.
+**Basis:** `notes/01-business/BUSINESS_NEEDS.md` (what buyers ask for) and `notes/02-product/FEATURES.md` (feature catalog). Estimates below are my rough guesses, not measured.
 
 ## 0. Do this first: de-brand the code
 `src/prompt.py` and `src/tools.py` contain **Frontier's name and the "My Premium Tech Pro" call script**, and that code is in the pushed GitHub repo. If this is a client's or employer's work, you may not be free to show it. Before it becomes a portfolio piece:
@@ -101,3 +105,6 @@ Voice only for now, but make these choices now so each new region is configurati
 3. Hosted service you run for clients, or software you hand over, or both?
 4. Which booking system first: Google Calendar and Cal.com (general), or a specific one such as a dental practice system?
 5. Budget and timeline for the first demo number?
+
+## Related
+[BUSINESS_NEEDS](BUSINESS_NEEDS.md) · [FEATURES](../02-product/FEATURES.md) · [INDUSTRY_CATALOG](../02-product/INDUSTRY_CATALOG.md) · [BUILD_PLAN](../03-plan/BUILD_PLAN.md) · [PROGRESS](../03-plan/PROGRESS.md) · [BUSINESS_INDEX](BUSINESS_INDEX.md)

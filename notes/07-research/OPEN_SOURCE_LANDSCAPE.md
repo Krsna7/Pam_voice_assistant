@@ -1,3 +1,7 @@
+---
+tags: [research, open-source]
+---
+
 # Open-source voice agent platforms and IVR projects: field notes
 
 Written for: the maintainers of this voice-agent project, to decide what to borrow and what to avoid.
@@ -294,3 +298,6 @@ Added after a second, deeper read of the engine files. Line numbers refer to the
 - SmartCall's Java Asterisk module and its commercial-edition features (not in the repo).
 - AgentLine's pipeline file beyond its header and the carrier routers.
 - No repo was run, and none of the test suites were executed.
+
+## Related
+[REUSE_MAP](REUSE_MAP.md) (what to take from each) · [FEATURES](../02-product/FEATURES.md) · [BUILD_PLAN](../03-plan/BUILD_PLAN.md) · [RESEARCH_INDEX](RESEARCH_INDEX.md)

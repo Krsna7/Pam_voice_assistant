@@ -1,6 +1,6 @@
 # TODO: voice agent roadmap
 
-Built 2026-12-12 from a read of this codebase and of eight open-source voice-agent repos (see `docs/OPEN_SOURCE_LANDSCAPE.md`).
+Built 2026-12-12 from a read of this codebase and of eight open-source voice-agent repos (see `notes/07-research/OPEN_SOURCE_LANDSCAPE.md`).
 Each item says what to do, where, and how to know it is done. `[ ]` open, `[x]` done.
 Effort: S under a day, M a few days, L a week or more. Items are not yet verified by running them unless stated.
 
@@ -84,7 +84,7 @@ Effort: S under a day, M a few days, L a week or more. Items are not yet verifie
 
 # Feature sourcing: reuse, adapt, or build
 
-Licences matter. MIT, BSD-2 and Apache-2.0 code can be copied with the notice kept; **AIReceptionist is AGPL-3.0: copy its ideas, not its code.** "Adapt" means rewrite for our LiveKit code, using the repo as the design reference. Repo details are in `docs/OPEN_SOURCE_LANDSCAPE.md`.
+Licences matter. MIT, BSD-2 and Apache-2.0 code can be copied with the notice kept; **AIReceptionist is AGPL-3.0: copy its ideas, not its code.** "Adapt" means rewrite for our LiveKit code, using the repo as the design reference. Repo details are in `notes/07-research/OPEN_SOURCE_LANDSCAPE.md`.
 
 ## A. Features to take from the repos
 

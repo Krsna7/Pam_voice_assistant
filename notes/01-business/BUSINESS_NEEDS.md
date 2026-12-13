@@ -1,3 +1,7 @@
+---
+tags: [research, business]
+---
+
 # What businesses want from a voice assistant
 
 Research date: 2026-12-12. Written for the product owner, to decide what to build for business customers.
@@ -87,7 +91,7 @@ A business buys outcomes, not a model:
 The current project covers verified routing and fallbacks, which maps to trust and safety. It lacks booking, FAQ, after-hours handling, writeback, dashboards, owner controls and onboarding.
 
 ### Features added to the catalog from this research
-See section 17 of [FEATURES.md](FEATURES.md). The biggest changes in priority:
+See section 17 of [FEATURES.md](../02-product/FEATURES.md). The biggest changes in priority:
 - **After-hours coverage and message taking** become the lead feature, not an extra.
 - **Booking with writeback** (availability, book, move, cancel) with confirmation and clean structured data.
 - **Latency budget and first-8-seconds design**: cached greeting, short, no barge-in for the first few seconds.
@@ -109,3 +113,6 @@ The low end of the market is crowded and cheap. A defensible position is "the re
 2. Sell as a hosted service per business, or as software agencies deploy for their clients? The Upwork demand is largely agencies.
 3. Which regions? EU and Canada add data-residency and disclosure requirements.
 4. Voice only, or voice plus text and WhatsApp?
+
+## Related
+[FEATURES](../02-product/FEATURES.md) · [INDUSTRY_CATALOG](../02-product/INDUSTRY_CATALOG.md) · [PORTFOLIO_AND_AGENCY_PLAN](PORTFOLIO_AND_AGENCY_PLAN.md) · [BUILD_PLAN](../03-plan/BUILD_PLAN.md) · [BUSINESS_INDEX](BUSINESS_INDEX.md)

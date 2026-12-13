@@ -1,6 +1,10 @@
+---
+tags: [plan]
+---
+
 # Build plan: all features, ordered by dependency
 
-Written for the product owner and whoever builds this. It orders the work in `FEATURES.md` (274 features) so that each phase stands on the one before it. The user interface is a **parallel track** (phases U0 to U5) built alongside the backend phases, not after them. There are **no dates**: a phase is finished when its exit gate is met, not when time passes. Industry detail is in `INDUSTRY_CATALOG.md`; the older `TODO.md` roadmap is superseded by this ordering for features.
+Written for the product owner and whoever builds this. It orders the work in `FEATURES.md` (305 features) so that each phase stands on the one before it. The user interface is a **parallel track** (phases U0 to U5) built alongside the backend phases, not after them. There are **no dates**: a phase is finished when its exit gate is met, not when time passes. For each feature, `REUSE_MAP.md` says which open-source repo already has something to borrow, and which file. How real calls go, and whether the plan supports them, is in `CONVERSATION_SCENARIOS.md`. Industry detail is in `INDUSTRY_CATALOG.md`; the older `TODO.md` roadmap is superseded by this ordering for features.
 
 Everything here is a proposed design. Nothing has been built or load-tested, and effort sizes are deliberately left out.
 
@@ -69,17 +73,17 @@ Solid arrows are hard dependencies. Dotted arrows mean the later phase can start
 
 | Phase | Name | Features | M | S | C |
 |---|---|---|---|---|---|
-| 0 | Stabilise what exists and build the test harness | 7 | 5 | 2 | 0 |
-| 1 | Business profile and call lifecycle | 24 | 10 | 13 | 1 |
-| 2 | Keypad, routing and handoff | 25 | 10 | 9 | 6 |
-| 3 | Conversation intelligence and knowledge | 25 | 13 | 11 | 1 |
-| 4 | Action layer and integration framework | 28 | 10 | 14 | 4 |
+| 0 | Stabilise what exists and build the test harness | 3 | 1 | 2 | 0 |
+| 1 | Business profile and call lifecycle | 23 | 7 | 14 | 2 |
+| 2 | Keypad, routing and handoff | 26 | 10 | 10 | 6 |
+| 3 | Conversation intelligence and knowledge | 37 | 18 | 18 | 1 |
+| 4 | Action layer and integration framework | 30 | 11 | 15 | 4 |
 | 5 | Booking and scheduling | 18 | 4 | 6 | 8 |
-| 6 | Self-service and industry packs | 32 | 10 | 9 | 13 |
+| 6 | Self-service and industry packs | 34 | 10 | 10 | 14 |
 | 7 | Outbound and proactive | 19 | 0 | 1 | 18 |
-| 8 | Quality, evals and observability | 18 | 6 | 11 | 1 |
+| 8 | Quality, evals and observability | 20 | 6 | 13 | 1 |
 | 9 | Compliance and security | 5 | 2 | 2 | 1 |
-| 10 | Product layer | 7 | 1 | 2 | 4 |
+| 10 | Product layer | 8 | 1 | 2 | 5 |
 | U0 | UI track: portal foundation | 5 | 3 | 2 | 0 |
 | U1 | UI track: call visibility | 6 | 3 | 3 | 0 |
 | U2 | UI track: inbox and alerts | 2 | 2 | 0 | 0 |
@@ -87,9 +91,9 @@ Solid arrows are hard dependencies. Dotted arrows mean the later phase can start
 | U4 | UI track: bookings and analytics | 7 | 1 | 4 | 2 |
 | U5 | UI track: agency and business operations | 6 | 2 | 2 | 2 |
 | 11 | Scale and reliability | 6 | 1 | 2 | 3 |
-| | **Total to build** | **249** | | | |
+| | **Total to build** | **264** | | | |
 
-Already built (✅): 25. Partial items (◐) are included in their phase.
+Already built (✅): 41. Partial items (◐) are included in their phase.
 
 ## 5. Phases
 
@@ -99,6 +103,8 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 
 **Depends on:** nothing
 
+**Status (2026-12-13):** built and verified offline; the all-provider live eval run and a secrets manager remain. See `PROGRESS.md`.
+
 **Exit gate:** No second transfer can start while one runs (unit test). Every LiveKit call has a timeout. A scripted-call eval runs against all four model providers and fails the build on regression. The agent starts with no fixed IP in config. Phone-number parsing is no longer NANP-only (see hardening items).
 
 **Build notes:**
@@ -107,13 +113,13 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 
 | # | Feature | Now | Tier |
 |---|---|---|---|
-| 1.9 | Guard against a second transfer while one is running | ❌ | M |
-| 1.10 | Structured transfer results (transferred, refused, no target, carrier rejected, already running) | ◐ | M |
-| 1.11 | Timeouts on every LiveKit API call | ❌ | M |
-| 1.12 | Recovery from transient model errors (filler, one retry, cap) | ❌ | M |
+| 1.9 | Guard against a second transfer while one is running | ✅ | M |
+| 1.10 | Structured transfer results (transferred, refused, no target, carrier rejected, already running) | ✅ | M |
+| 1.11 | Timeouts on every LiveKit API call | ✅ | M |
+| 1.12 | Recovery from transient model errors (filler, one retry, cap) | ✅ | M |
 | 9.9 | Local LiveKit server config without a fixed IP | ◐ | S |
 | 3.13 | Secrets in a manager, key rotation | ◐ | S |
-| 7.6 | Scripted-call evals across all four providers | ❌ | M |
+| 7.6 | Scripted-call evals across all four providers | ◐ | M |
 
 ### Phase 1: Business profile and call lifecycle
 
@@ -121,39 +127,53 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 
 **Depends on:** phase 0
 
+**Status (2026-12-13):** built and verified offline, except filler, cached greeting audio, pre-recorded lines and speech-vocabulary boosting. Behaviour with real models is not measured. See `PROGRESS.md`.
+
 **Exit gate:** A business is fully described by one profile (number, name, greeting, voice, hours, holidays, locations, services, transfer targets, languages, glossary). Dialing a different number loads a different profile with no code change. After-hours, disclosure and recording-consent lines play from the profile. The existing telecom flow runs as one profile with unchanged behavior.
 
 **Build notes:**
+- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** build 17.9 on the framework's `RunContext.with_filler`; add the silence-while-agent-speaks and echo-as-interruption scenarios; check backchannel handling per provider; try `BVCTelephony` for noise cancellation and A/B it on calls; check that noise cancellation works on a self-hosted server; add eagerness and activity-sensitivity settings to the profile (section 5).
 - Profile is data (YAML or JSON, validated by a schema), loaded by dialed number, rendered into the prompt. Start with files; move to a database only in phase 10.
 - Multi-tenant here means isolation of config and data by tenant id from day one, even though the admin console comes later. Retrofitting tenant ids is expensive.
 - Hours, holidays and locations are evaluated by code, never by the model.
 
 | # | Feature | Now | Tier |
 |---|---|---|---|
-| 10.1 | Multi-tenant: many businesses, each with numbers, prompts, hours, targets | ❌ | C |
-| 4.3 | Flow defined as data and rendered into the prompt | ❌ | S |
-| 2.7 | Menu defined in config instead of the prompt | ❌ | S |
+| 10.1 | Multi-tenant: many businesses, each with numbers, prompts, hours, targets | ◐ | C |
+| 4.3 | Flow defined as data and rendered into the prompt | ✅ | S |
+| 2.7 | Menu defined in config instead of the prompt | ✅ | S |
 | 4.10 | Business-specific prompt wording, tested on real calls | ◐ | M |
-| 18.2 | Multi-location: per-location hours, numbers and routing | ❌ | M |
-| 18.3 | Service catalog: durations, prices, prerequisites, who can perform | ❌ | M |
-| 18.38 | Pronunciation and glossary dictionary per business | ❌ | M |
-| 17.10 | Custom speech vocabulary for the business (names, products, terms) and a "transcripts may contain errors" prompt rule | ❌ | S |
-| 1.19 | Business hours, holidays, after-hours routing | ❌ | M |
-| 18.32 | Closure, holiday and emergency-banner announcements | ❌ | S |
-| 17.1 | After-hours mode: answer, book or take a message when the business is closed | ❌ | M |
-| 17.5 | Identify as an automated assistant at the start of the call | ❌ | M |
-| 6.1 | Recording consent line before the greeting | ❌ | M |
-| 6.2 | AI disclosure where required | ❌ | M |
-| 17.7 | Greeting audio cached and short; barge-in off for the first seconds | ❌ | M |
+| 18.2 | Multi-location: per-location hours, numbers and routing | ✅ | M |
+| 18.3 | Service catalog: durations, prices, prerequisites, who can perform | ✅ | M |
+| 18.38 | Pronunciation and glossary dictionary per business | ✅ | M |
+| 17.10 | Custom speech vocabulary for the business (names, products, terms) and a "transcripts may contain errors" prompt rule | ◐ | S |
+| 1.19 | Business hours, holidays, after-hours routing | ✅ | M |
+| 18.32 | Closure, holiday and emergency-banner announcements | ✅ | S |
+| 17.1 | After-hours mode: answer, book or take a message when the business is closed | ◐ | M |
+| 17.5 | Identify as an automated assistant at the start of the call | ✅ | M |
+| 6.1 | Recording consent line before the greeting | ✅ | M |
+| 6.2 | AI disclosure where required | ✅ | M |
+| 17.7 | Greeting audio cached and short; barge-in off for the first seconds | ◐ | M |
 | 12.12 | Voice and persona choice, consistent tone, short spoken answers | ◐ | S |
-| 12.13 | Accessibility: slower speech, simpler wording, longer silence tolerance | ❌ | S |
-| 12.14 | Multiple languages in one call | ❌ | S |
-| 1.22 | Language detection and switching | ❌ | S |
+| 12.13 | Accessibility: slower speech, simpler wording, longer silence tolerance | ◐ | S |
+| 12.14 | Multiple languages in one call | ◐ | S |
+| 1.22 | Language detection and switching | ◐ | S |
 | 1.21 | Tunable barge-in and turn-taking for phone audio | ❌ | S |
 | 17.11 | Graduated silence handling (filler, "still there?", offer a choice, then close) | ◐ | S |
 | 17.12 | Wording audit: no reflexive "anything else?", no menu-style capability lists | ❌ | S |
 | 17.9 | Filler line or pre-recorded clip while a slow tool runs | ❌ | S |
 | 17.6 | Intent routing without numbered menus, with named-staff requests | ◐ | S |
+| 20.1 | Protected opening: caller speech during the greeting is kept and answered, and a short "hello?" does not cancel or garble the greeting | ◐ | M |
+| 20.2 | Hold and wait handling: "hold on", "one sec", "let me find it" pause the silence timers; the agent waits patiently, then resumes where it was | ✅ | M |
+| 20.3 | Back-channel versus real interruption: "uh-huh", "yeah", "okay" do not stop the agent; a real interruption does | ◐ | S |
+| 20.4 | Dead-air and connection-check recovery: "hello? are you there?" gets an immediate answer; long gaps are detected and repaired | ◐ | M |
+| 20.5 | Abrupt goodbye and call-end detection: "that's all", "bye" mid-sentence, goodbye loops; the agent stops talking once the caller has said goodbye | ✅ | M |
+| 20.6 | Wrong-number and wrong-business detection: the caller dialed the wrong place; say so kindly and end or redirect | ◐ | S |
+| 20.7 | Conversation style policy: contractions, short turns, one question per turn, every turn ends with a question or clear cue, no repeated stock phrases, no reflexive "anything else?"; measured in evals | ◐ | M |
+| 20.8 | Recording and AI objection handling: "don't record me", "I won't talk to a robot" are honored (continue without recording, or hand off) | ◐ | M |
+| 20.25 | Hybrid pre-recorded key lines (greeting, disclosure, closings) with a cloned voice for the rest | ❌ | C |
+| 1.24 | Selectable noise-cancellation model per call (the telephony model for phone callers, off, or a general one) and a startup check that it works on the server in use (self-hosted or LiveKit Cloud) | ❌ | S |
+| 1.25 | Per-profile turn sensitivity for each speech model (OpenAI eagerness, Gemini activity detection, Nova turn detection) | ❌ | S |
 
 ### Phase 2: Keypad, routing and handoff
 
@@ -164,6 +184,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 **Exit gate:** A keypad press and a spoken request go through one router with the verification gate. Message taking saves before the confirmation is spoken. Transfers are cold or warm per profile; the human receives a reason and summary and the caller is not asked to repeat. Escalation rules fire on request, anger, or two confused exchanges. A transfer target is only dialed if it is in the profile allow-list.
 
 **Build notes:**
+- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** use `GetDtmfTask` for keypad entry (2.4) instead of Bolna's accumulator; add `EndCallTool` so goodbye works in any language, keeping our code guard; save before the farewell (1.18).
 - Build the router (2.3) before DTMF details; DTMF and speech both emit the same intents.
 - Platform-outage fallback (17.4) needs a carrier-side forward rule; plan it with the carrier setup, not only in code.
 
@@ -194,6 +215,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 | 18.39 | Presence-aware transfer (only to staff who are available) | ❌ | S |
 | 18.40 | Voicemail transcription and routing | ❌ | C |
 | 1.23 | Echo cancellation and bystander-voice filtering | ❌ | C |
+| 20.26 | Model-initiated end of call in any language, behind code guards (no end during a transfer or hold) | ❌ | S |
 
 ### Phase 3: Conversation intelligence and knowledge
 
@@ -234,6 +256,18 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 | 18.30 | Sensitive-topic policy: no medical, legal or financial advice; scripted disclaimers | ❌ | M |
 | 18.29 | Caller history recognition (welcome back, last visit) | ❌ | M |
 | 18.4 | New vs existing customer branching | ❌ | M |
+| 20.9 | Repair ladder when the agent does not understand: ask again, rephrase, ask to spell or use the keypad, then offer a person; never the same question three times | ❌ | M |
+| 20.10 | Spoken style for numbers, dates, times and addresses: digits grouped naturally, dates said as people say them, only critical values read back, keypad offered for long IDs | ❌ | M |
+| 20.11 | Relative date and time resolution in code ("next Friday", "a week from Tuesday", "tomorrow morning") with timezones, and the resolved day read back | ❌ | M |
+| 20.12 | Spoken option presentation: two or three options at a time, ask which, never read a long list | ❌ | S |
+| 20.13 | Digression stack: answer a side question or detour, then return to the step the caller left | ❌ | M |
+| 20.14 | Multiple speakers on the line (interpreter, family member, bystander): identify who is the caller and who is only helping | ❌ | S |
+| 20.15 | Venting and long-story handling: let the caller finish, summarize the ask back, then act | ❌ | S |
+| 20.16 | Tone adaptation by caller state (rushed, anxious, confused, angry): pace, length and wording change | ❌ | S |
+| 20.17 | Crisis and safety-of-life phrases (self-harm, violence, abuse, child safety, medical emergency) with a scripted response and immediate human or emergency handoff | ❌ | M |
+| 20.18 | Probing the AI and small talk: "are you a robot?", jokes, tests, "how's your day"; honest, brief, back to the task | ❌ | S |
+| 20.19 | Exception, negotiation and complaint-trigger requests ("make an exception", "I'll sue", "I'll report you"): no authority, take the request, escalate | ❌ | S |
+| 20.20 | Closing recap: what was done, what happens next, how to reach the business; offer a text or email confirmation | ❌ | S |
 
 ### Phase 4: Action layer and integration framework
 
@@ -267,6 +301,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 | 8.9 | MCP access for AI coding tools | ❌ | C |
 | 8.10 | Tool circuit breaker for external calls | ❌ | S |
 | 17.28 | Business-system integrations library (booking, CRM, ticketing) with per-vendor connectors | ❌ | M |
+| 3.15 | Encrypted storage of a client's calendar and CRM tokens, with a signed OAuth state and refresh | ❌ | M |
 | 3.7 | Step-up check for sensitive actions (PIN or SMS code) | ❌ | S |
 | 18.16 | Verification variants: date of birth, last 4, PIN, one-time code | ❌ | M |
 | 18.17 | Consent capture logged with timestamp (treatment, marketing, recording) | ❌ | M |
@@ -277,6 +312,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 | 3.11 | SSRF guard for tool webhooks | ❌ | C |
 | 3.12 | Carrier webhook signature verification (if webhooks are added) | ❌ | C |
 | 17.14 | Spam and robocall filtering | ❌ | S |
+| 20.21 | Privacy check before sensitive details on speaker or in public ("is it OK to talk about this now?") | ❌ | S |
 
 ### Phase 5: Booking and scheduling
 
@@ -287,6 +323,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 **Exit gate:** Google Calendar: availability, book, move, cancel, with read-back, per-provider and per-resource calendars, service durations and prerequisites. Bookings survive a retried tool call without duplicating. Waitlist backfill, recurring series and prep instructions work. SMS or email confirmation goes out after booking.
 
 **Build notes:**
+- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** the MIT Hiberius repo has the Google Calendar rules (free/busy, lead time, step, buffer, max days) and encrypted token storage; use LiveKit's `Calendar` protocol and `FakeCalendar` for the interface. This replaces the AGPL AIReceptionist as the main reference.
 - Demo and early clients: service account or per-client OAuth with the least scope that works. Production client calendars may need Google's app verification, so check current requirements early.
 - Payments (11.4, 18.15): prefer pay-by-link by SMS first; capturing card numbers by voice brings the largest compliance burden, so it comes last and needs recording pause (18.41, phase 4).
 
@@ -320,6 +357,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 **Exit gate:** For each pack: a profile template, its scripted-call eval set passing, its connectors working against a test account, and its compliance flags reviewed. The first pack to pass is the template for the rest.
 
 **Build notes:**
+- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** `ToolSearchToolset` only if a pack has about 15 or more tools; never as the only route to a gated tool.
 - Pack order: dental, home services, insurance, telecom (existing flow), then real estate, legal, restaurants, auto, retail, the rest by ranking in `INDUSTRY_CATALOG.md`.
 - Industries tagged H (hypothesis) need a discovery call with a real operator before their pack is built.
 
@@ -357,6 +395,8 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 | 18.45 | Consent-based offer and upsell flows | ❌ | M |
 | 18.48 | After-hours on-call escalation for true emergencies only | ❌ | C |
 | 17.25 | Vertical templates (dental, home services, insurance) that deploy per client in hours | ❌ | S |
+| 20.22 | Repeat-contact and return-call recognition: "I already called about this", or a caller returning our missed call or voicemail | ❌ | S |
+| 17.29 | Load tools on demand for packs with many tools (never the only route to a gated tool) | ❌ | C |
 
 ### Phase 7: Outbound and proactive
 
@@ -367,6 +407,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 **Exit gate:** A campaign runs with consent checks, calling-hour windows, do-not-call handling, concurrency limits and a circuit breaker. Voicemail detection leaves the configured message. Reminders and speed-to-lead book through the same booking layer.
 
 **Build notes:**
+- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** use the framework's answering-machine detection; Dograh's patterns become a test corpus.
 - Do not start outbound for a market until its calling rules are reviewed by counsel (see the compliance flags in `PORTFOLIO_AND_AGENCY_PLAN.md`).
 
 | # | Feature | Now | Tier |
@@ -400,6 +441,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 **Exit gate:** Every intent and tool has regression cases on all providers. Red-team set exists. Latency has a budget with alerts. A buyer can run the acceptance pack. Managers see summaries, outcomes and cost per call.
 
 **Build notes:**
+- **Better implementations (see `BETTER_IMPLEMENTATIONS.md`):** add the framework's judges and simulated callers as the live, model-graded layer; keep `evals/runner.py` as the offline layer.
 - Add eval cases in the same change as the feature; a feature without a case is not done.
 - State the scope of every latency number (what is included and excluded) so it holds up when a buyer re-measures.
 
@@ -423,6 +465,8 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 | 17.18 | Cost per minute reporting and a monthly estimate at 1k, 5k and 10k minutes | ❌ | S |
 | 17.20 | Call summaries and sentiment visible to managers | ❌ | S |
 | 17.27 | Native-speaker test calls and a regression set per language | ❌ | C |
+| 20.23 | Prompt quality lint: instruction collisions, a success-criteria section, one tool one job, overuse of fixed scripts | ❌ | S |
+| 20.24 | Conversation metrics: talk ratio, interruptions, repeated questions, silence gaps, "can you hear me" count, turn length | ❌ | S |
 
 ### Phase 9: Compliance and security
 
@@ -463,6 +507,7 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 | 10.6 | Billing and usage metering | ❌ | C |
 | 17.19 | Managers can update instructions, hours and routing without a developer | ❌ | M |
 | 17.17 | Customer-owned provider accounts and keys (no vendor-held subscriptions) | ❌ | S |
+| 3.14 | Per-country phone-number validation (a phone-number library) when non-US markets start | ❌ | C |
 
 ### Phase U0: UI track: portal foundation
 
@@ -634,3 +679,6 @@ Already built (✅): 25. Partial items (◐) are included in their phase.
 | U3 | Which profile fields managers may edit versus agency-only |
 | 10 | Hosted-only vs handover: handover needs per-client deployment tooling |
 
+
+## Related
+[FEATURES](../02-product/FEATURES.md) · [PROGRESS](PROGRESS.md) · [ARCHITECTURE](../04-design/ARCHITECTURE.md) · [REUSE_MAP](../07-research/REUSE_MAP.md) · [CONVERSATION_SCENARIOS](../06-testing/CONVERSATION_SCENARIOS.md) · [E2E_TEST_PLAN](../06-testing/E2E_TEST_PLAN.md) · [INDUSTRY_CATALOG](../02-product/INDUSTRY_CATALOG.md) · [PLAN_INDEX](PLAN_INDEX.md)

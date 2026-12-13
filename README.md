@@ -27,7 +27,7 @@ A phone voice agent for call-routing IVR, built on [LiveKit Agents](https://docs
 - [Security and privacy](#security-and-privacy)
 
 ## Features
-- **Caller-ID verification in code.** The worker checks `sip.phoneNumber` against the backend or a CSV before the model says a word. Only US and Canada numbers are accepted.
+- **Caller-ID verification in code.** The worker checks `sip.phoneNumber` against the backend or a CSV before the model says a word. Numbers are compared in international (E.164) form; set `DEFAULT_COUNTRY_CODE` for callers who dial without a `+`.
 - **Rules the model cannot skip.** Unverified callers get two tries to say their number, and transfers are refused until the caller is verified or has used both tries.
 - **SIP transfers** to PTS, TSO or Billing by REFER. The agent waits for the hold message to finish playing first, so the caller hears the fallback number.
 - **Call control independent of the model.** Silence check-ins, a call-length limit, and an automatic transfer to TSO if the speech model fails.
@@ -172,11 +172,14 @@ The agent image does not include `data/`. Set `API_BASE_URL` (and `BACKEND_API_K
 uv pip compile --universal --python-version 3.12 --annotation-style line requirements.txt -o requirements.lock
 ```
 
-**Local LiveKit server (optional):** `docker compose up` uses [config/livekit.yaml](config/livekit.yaml). That file pins `rtc.node_ip` to a LAN address and uses a development key; change both for your machine and never use them in production.
+**Local LiveKit server (optional):** `docker compose up` uses [config/livekit.yaml](config/livekit.yaml). Set `NODE_IP` (your machine's LAN address) and `LIVEKIT_KEYS` (a `key: secret` pair you choose) in `.env`; compose passes them to the server, so the config file holds no address or secret. Use a long random secret, and a managed LiveKit deployment in production.
+
+## Business profiles
+One business is one YAML file in `profiles/`: dialed numbers, name, greeting, disclosure and recording-consent lines, voice, hours, holidays, closures, locations, services, transfer targets, languages, glossary and the call flow. The worker picks the profile from the number the caller dialed (`sip.trunkPhoneNumber`) and falls back to the profile marked `default: true`. Hours, holidays and who can be transferred to are decided in code; the model is only told the result. Real phone numbers are never written in a profile: name an environment variable with `number_env`. `profiles/frontier_telecom.yaml` is the original IVR; `profiles/demo_dental.yaml` is a fictional second business. A profile that fails validation stops the worker at startup.
 
 ## Testing
 ```bash
-pip install pytest
+pip install pytest pyyaml
 python -m pytest -q
 ```
 The suite is offline: it makes no real LiveKit, model or carrier calls. It covers phone-number rules, caller verification, transfers, the backend API, model factories, call control, the prompt, and the worker entrypoint.
@@ -194,7 +197,9 @@ scripts/            LiveKit SIP trunk and dispatch-rule setup
 data/               Sample registered numbers (the real list is git-ignored)
 config/             Local LiveKit server config
 tests/              Offline test suite
-docs/               Feature catalog and open-source landscape notes
+profiles/           One YAML file per business (data, not code)
+evals/              Offline scenario runner and scenarios
+notes/              All project documentation: plans, architecture, build record, research (start at notes/README.md)
 test_client.html    Browser test client
 ```
 
@@ -203,8 +208,14 @@ test_client.html    Browser test client
 |---|---|
 | [TELEPHONY.md](TELEPHONY.md) | Twilio and Telnyx trunk setup |
 | [TODO.md](TODO.md) | Roadmap and feature sourcing |
-| [docs/FEATURES.md](docs/FEATURES.md) | Full feature catalog with status |
-| [docs/OPEN_SOURCE_LANDSCAPE.md](docs/OPEN_SOURCE_LANDSCAPE.md) | Notes on comparable open-source voice-agent projects |
+| [notes/00-START_HERE.md](notes/00-START_HERE.md) | Walk-through and how to read the project notes |
+| [notes/README.md](notes/README.md) | Index of the project documentation |
+| [notes/03-plan/PROGRESS.md](notes/03-plan/PROGRESS.md) | What is built, phase by phase |
+| [notes/04-design/ARCHITECTURE.md](notes/04-design/ARCHITECTURE.md) | How a call flows through the code |
+| [notes/04-design/PROFILES.md](notes/04-design/PROFILES.md) | How to write a business profile |
+| [notes/05-operations/RUNBOOK.md](notes/05-operations/RUNBOOK.md) | Run, test and debug |
+| [notes/02-product/FEATURES.md](notes/02-product/FEATURES.md) | Full feature catalog with status |
+| [notes/07-research/OPEN_SOURCE_LANDSCAPE.md](notes/07-research/OPEN_SOURCE_LANDSCAPE.md) | Notes on comparable open-source voice-agent projects |
 
 ## Security and privacy
 - Never commit `.env`; `.gitignore` excludes it. Rotate any key that has been shared.

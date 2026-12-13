@@ -1,3 +1,7 @@
+---
+tags: [plan, industries]
+---
+
 # Industry feature catalog
 
 Written for the product owner and delivery team. Purpose: show which features every industry needs, so each feature is built once and each client gets a configured mix.
@@ -275,3 +279,5 @@ Together with the core pack they use 55 of 76 capabilities and cover **20 of the
 - Speech and model behavior vary by provider; measure before you quote latency.
 - Scope: four personas in two weeks is tight. If it slips, ship two (dental and home services) and treat insurance and telecom as follow-ups.
 
+## Related
+[FEATURES](FEATURES.md) · [BUILD_PLAN](../03-plan/BUILD_PLAN.md) · [PROFILES](../04-design/PROFILES.md) (how an industry becomes a profile) · [BUSINESS_NEEDS](../01-business/BUSINESS_NEEDS.md) · [PORTFOLIO_AND_AGENCY_PLAN](../01-business/PORTFOLIO_AND_AGENCY_PLAN.md) · [PRODUCT_INDEX](PRODUCT_INDEX.md)
