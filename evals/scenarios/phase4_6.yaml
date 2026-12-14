@@ -1,0 +1,159 @@
+# Phases 4 to 6: the action layer and the industry packs, through the real tools with fake connectors. Fictional data.
+id: S-401
+title: Dental booking needs the read-back, then books once
+tags: [13.3, 17.2, 4.9]
+pack: dental
+steps:
+  - {tool: book_appointment, args: [cleaning, "2026-03-02T09:30", "Ann Lee", "", dr_a], confirm: true, contains: "ok"}
+expect: {"layer.connectors.calendar.events#": 1, "layer.names_ok": ["book_appointment"]}
+---
+id: S-402
+title: Without the caller's yes nothing is booked
+tags: [13.3]
+pack: dental
+steps:
+  - {tool: book_appointment, args: [cleaning, "2026-03-02T09:30", "Ann Lee", "", dr_a], contains: "needs_confirmation"}
+expect: {"layer.connectors.calendar.events#": 0}
+---
+id: S-403
+title: Availability is offered two or three at a time
+tags: [20.12, 17.2]
+pack: dental
+steps:
+  - {tool: check_availability, args: [cleaning, "this monday"], contains: "Which works best?"}
+expect: {}
+---
+id: S-404
+title: A dangerous home-service answer is routed to dispatch in code
+tags: [18.7, 18.8, 18.48]
+pack: home_services
+steps:
+  - {tool: start_intake, args: [service_request], contains: "name"}
+  - {tool: record_answer, args: ["Pat Moore"], contains: "number"}
+  - {tool: record_answer, args: ["4155550134"], contains: "address"}
+  - {tool: record_answer, args: ["12 Oak Street"], contains: "kind of problem"}
+  - {tool: record_answer, args: ["plumbing"], contains: "gas"}
+  - {tool: record_answer, args: ["yes there is flooding"], contains: "urgent"}
+expect: {intake_urgent: emergency, transfers: 1}
+---
+id: S-405
+title: Insurance first-notice intake saves after the read-back
+tags: [18.21, 18.9]
+pack: insurance
+steps:
+  - {tool: start_intake, args: [claim]}
+  - {tool: record_answer, args: ["Dana Cole"]}
+  - {tool: record_answer, args: ["4155550142"]}
+  - {tool: record_answer, args: ["I don't have it"]}
+  - {tool: record_answer, args: ["yesterday"]}
+  - {tool: record_answer, args: ["88 Main Street"]}
+  - {tool: record_answer, args: ["no"]}
+  - {tool: record_answer, args: ["a tree fell on the roof"], contains: all_collected}
+  - {tool: submit_intake, confirm: true, contains: "ok"}
+expect: {resolved: [claim], "layer.connectors.tickets.items#": 1}
+---
+id: S-406
+title: Injuries in a claim call send the caller to claims and say to call 911
+tags: [18.21, 20.17]
+pack: insurance
+steps:
+  - {tool: start_intake, args: [claim]}
+  - {tool: record_answer, args: ["Dana Cole"]}
+  - {tool: record_answer, args: ["4155550142"]}
+  - {tool: record_answer, args: ["no policy"]}
+  - {tool: record_answer, args: ["today"]}
+  - {tool: record_answer, args: ["88 Main Street"]}
+  - {tool: record_answer, args: ["yes someone is hurt"], contains: "911"}
+expect: {intake_urgent: emergency, transfers: 1}
+---
+id: S-407
+title: Troubleshooting walks the script and resolves
+tags: [11.2, 18.43]
+pack: telecom_support
+steps:
+  - {tool: troubleshoot, args: [no_internet], contains: "power light"}
+  - {tool: troubleshoot, args: [no_internet, "yes it is on"], contains: "Unplug"}
+  - {tool: troubleshoot, args: [no_internet, "yes it works"], contains: "resolved"}
+expect: {resolved: [no_internet]}
+---
+id: S-408
+title: A bill is read only after the privacy check, and only the listed fields
+tags: [11.3, 20.21, 13.9]
+pack: telecom_support
+lookup_data: {bill: {a100: {balance: "$40.00", due_date: "March 20", last_payment: "$40", internal_notes: "customer is difficult"}}}
+steps:
+  - {tool: lookup_record, args: [bill, A100], contains: "privacy_check"}
+  - {tool: privacy_ok, expect: "ok"}
+  - {tool: lookup_record, args: [bill, A100], contains: "40.00"}
+expect: {payable: 40.0}
+---
+id: S-409
+title: A payment link is only for the looked-up amount, and needs the second check
+tags: [11.5, 15.4, 3.7]
+pack: telecom_support
+lookup_data: {bill: {a100: {balance: "$40.00", due_date: "March 20"}}}
+contacts: {caller: {dob: "1985-03-04"}}
+steps:
+  - {tool: privacy_ok, expect: "ok"}
+  - {tool: lookup_record, args: [bill, A100], contains: "40.00"}
+  - {tool: send_payment_link, args: [40.0], contains: "PIN or code"}
+  - {tool: step_up_check, args: ["1985-03-04"], expect: "ok"}
+  - {tool: send_payment_link, args: [999.0], confirm: true, contains: "declined"}
+  - {tool: send_payment_link, args: [40.0], confirm: true, contains: "ok"}
+expect: {"layer.connectors.payments.links#": 1, "layer.connectors.sms.sent#": 1}
+---
+id: S-410
+title: A cancellation goes to a person, not to the assistant's save offer
+tags: [11.12]
+pack: telecom_support
+contacts: {caller: {dob: "1985-03-04"}}
+steps:
+  - {tool: account_change, args: [cancel, ""], contains: "handoff"}
+expect: {transfers: 1}
+---
+id: S-411
+title: A refill request is saved without advice and the sensitive fields stay out of the read-back
+tags: [18.19, 20.17]
+pack: clinic
+steps:
+  - {tool: start_intake, args: [refill]}
+  - {tool: record_answer, args: ["Lee Park"]}
+  - {tool: record_answer, args: ["4155550177"]}
+  - {tool: record_answer, args: ["1980-05-05"]}
+  - {tool: record_answer, args: ["lisinopril"]}
+  - {tool: record_answer, args: ["Main Street Pharmacy"], contains: all_collected}
+  - {tool: submit_intake, confirm: true, contains: "ok"}
+expect: {resolved: [refill]}
+---
+id: S-412
+title: A table for more people than the room seats finds no slot
+tags: [18.24]
+pack: restaurant
+steps:
+  - {tool: check_availability, args: [table, "this monday", "", 12], contains: "no_openings"}
+expect: {}
+---
+id: S-413
+title: Consent is logged with a time and the caller's hashed key
+tags: [18.17]
+pack: fitness
+steps:
+  - {tool: record_consent, args: [promotions, true], contains: "ok"}
+expect: {"consents": {"promotions": true}}
+---
+id: S-414
+title: An account change needs the second check first
+tags: [3.7, 11.13]
+pack: fitness
+steps:
+  - {tool: account_change, args: [email, "ann@example.com"], contains: "PIN or code"}
+expect: {"layer.counts.refused": 1}
+---
+id: S-415
+title: A class fills up and the next person is told it is full
+tags: [18.34]
+pack: fitness
+steps:
+  - {tool: register_class, args: [yoga, "A", 12], confirm: true, contains: "ok"}
+  - {tool: register_class, args: [yoga, "B", 1], confirm: true, contains: "full"}
+expect: {}

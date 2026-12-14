@@ -20,8 +20,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(1, str(ROOT))
 
 import tools  # noqa: E402
+import tools_ext  # noqa: E402
 from livekit import rtc  # noqa: E402
 from tools import CallState  # noqa: E402
 
@@ -36,12 +38,31 @@ TOOLS = {
     "transfer_to_pts": tools.transfer_to_pts,
     "transfer_to_tso": tools.transfer_to_tso,
     "transfer_to_billing": tools.transfer_to_billing,
+    **{t.info.name: t for t in (
+        tools_ext.resolve_date, tools_ext.say_back, tools_ext.check_availability, tools_ext.book_appointment, tools_ext.book_series,
+        tools_ext.my_bookings, tools_ext.reschedule_booking, tools_ext.cancel_booking, tools_ext.join_waitlist, tools_ext.register_class,
+        tools_ext.undo_last, tools_ext.start_intake, tools_ext.record_answer, tools_ext.skip_question, tools_ext.submit_intake,
+        tools_ext.lookup_record, tools_ext.privacy_ok, tools_ext.troubleshoot, tools_ext.step_up_check, tools_ext.send_payment_link,
+        tools_ext.send_link, tools_ext.text_summary, tools_ext.email_summary, tools_ext.create_ticket, tools_ext.account_change,
+        tools_ext.record_consent, tools_ext.offer_info)},
 }
 import tempfile  # noqa: E402
 
 _STORE = tempfile.mkdtemp(prefix="voice-agent-eval-")
 DEFAULT_ENV = {
     "MESSAGES_DIR": _STORE + "/messages",
+    "INTAKES_DIR": _STORE + "/intakes",
+    "BOOKINGS_DIR": _STORE + "/bookings",
+    "CONSENT_DIR": _STORE + "/consent",
+    "AUDIT_DIR": _STORE + "/audit",
+    "LIMITS_FILE": _STORE + "/limits.json",
+    "CALLERS_DIR": _STORE + "/callers",
+    "PACK_DENTAL_FRONT_DESK": "+15550000011", "PACK_DENTAL_ONCALL": "+15550000012", "PACK_HOME_DISPATCH": "+15550000013",
+    "PACK_HOME_OWNER": "+15550000014", "PACK_INS_SERVICE": "+15550000015", "PACK_INS_CLAIMS": "+15550000016",
+    "PACK_LAW_RECEPTION": "+15550000017", "PACK_BISTRO_HOST": "+15550000018", "PACK_PROP_OFFICE": "+15550000019",
+    "PACK_PROP_EMERGENCY": "+15550000020", "PACK_AUTO_DESK": "+15550000021", "PACK_TELECOM_SUPPORT": "+15550000022",
+    "PACK_TELECOM_BILLING": "+15550000023", "PACK_TELECOM_RETENTION": "+15550000024", "PACK_CLINIC_DESK": "+15550000025",
+    "PACK_CLINIC_NURSE": "+15550000026", "PACK_FIT_MEMBERSHIP": "+15550000027", "PACK_FIT_MANAGER": "+15550000028",
     "HANDOFFS_DIR": _STORE + "/handoffs",
     "REGISTERED_NUMBERS_FILE": "data/registered_numbers.sample.csv",
     "TRANSFER_TO_PTS": "+15550000001",
@@ -112,7 +133,35 @@ async def _run(sc: dict) -> list[str]:
 
     state = CallState(provider="eval", room="eval")
     profile = None
-    if sc.get("profile"):
+    clock = None
+    if sc.get("pack"):  # an industry pack, with its fake connectors, at a fixed moment
+        import business_profile as bp
+        from datetime import datetime
+        import extras
+        import security
+        profile = bp.load_profile_file(ROOT / "profiles" / "packs" / f"{sc['pack']}.yaml")
+        for t in profile.transfer_targets.values():
+            t.hours = bp.Hours(always_open=True, weekly={})
+        state.profile, state.tenant_id = profile, profile.tenant_id
+        state.verification_required = profile.verification.required
+        state.max_attempts = profile.limits.max_phone_attempts
+        state.verified = bool(sc.get("verified", True))
+        now = datetime.fromisoformat(sc.get("now", "2026-03-02T08:00:00-05:00"))
+        clock = lambda: now  # noqa: E731
+        number = sc.get("caller_number", "+14155550134")
+        state.caller_e164, state.caller_key = number, security.caller_key(number)
+        state.layer = extras.build_layer(state, profile, clock=clock)
+        conns = state.layer.connectors
+        if conns.lookup is not None:
+            conns.lookup.data = sc.get("lookup_data", {})
+        for key, row in (sc.get("contacts") or {}).items():
+            await conns.contacts.upsert(state.caller_key if key == "caller" else key, row)
+        if profile.actions.step_up != "none":
+            import stepup
+            state.stepup = stepup.StepUp(state, profile.actions.step_up, contacts=conns.contacts, sms=conns.sms)
+        for k, v in (sc.get("state") or {}).items():
+            setattr(state, k, v)
+    elif sc.get("profile"):
         import business_profile as bp
         profile = bp.registry().by_id[sc["profile"]].model_copy(deep=True)
         for route, always in (sc.get("target_open") or {}).items():  # pin hours so the run is deterministic
@@ -125,12 +174,21 @@ async def _run(sc: dict) -> list[str]:
         state.verified_by = "caller_id" if state.verified else ""
     ctx = FakeCtx(state)
 
+    import re as _re
+
     for i, step in enumerate(sc.get("steps", []), 1):
         fn = TOOLS[step["tool"]]
         args = step.get("args", [])
+        kwargs = step.get("kwargs", {})
         n = int(step.get("parallel", 1))
         results = await asyncio.gather(*[
-            (fn._func(ctx, *args) if hasattr(fn, "_func") else fn(ctx, *args)) for _ in range(n)])
+            (fn._func(ctx, *args, **kwargs) if hasattr(fn, "_func") else fn(ctx, *args, **kwargs)) for _ in range(n)])
+        if step.get("confirm"):  # the caller said yes to the read-back: call again with the token from the first answer
+            if "needs_confirmation" not in results[0]:
+                fails.append(f"step {i} {step['tool']}: expected a read-back first, got {results[0]!r}")
+            else:
+                token = _re.search(r"confirm_token=(\w+)", results[0]).group(1)
+                results = [await fn._func(ctx, *args, confirm_token=token, **kwargs)]
         want = step.get("expect")
         if "contains" in step:
             if step["contains"] not in results[0]:
@@ -140,8 +198,19 @@ async def _run(sc: dict) -> list[str]:
             if sorted(results) != sorted(want_list) if n > 1 else results[0] not in want_list:
                 fails.append(f"step {i} {step['tool']}: got {results}, expected {want}")
 
+    def _dig(path):
+        cur = state
+        for part in path.split("."):
+            cur = cur.get(part) if isinstance(cur, dict) else getattr(cur, part, "<no such field>")
+        return cur
+
     for key, want in (sc.get("expect") or {}).items():
-        got = len(sip.requests) if key == "transfers" else getattr(state, key, "<no such field>")
+        if key == "transfers":
+            got = len(sip.requests)
+        elif key.endswith("#"):
+            got = len(_dig(key[:-1]))
+        else:
+            got = _dig(key)
         if got != want:
             fails.append(f"end state {key}: got {got!r}, expected {want!r}")
     return fails

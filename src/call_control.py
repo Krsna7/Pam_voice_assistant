@@ -15,11 +15,15 @@ import logging
 import os
 import re
 import time
+import unicodedata
 
 import escalation
 import messages
+import observability
 import prompt
+import security
 import tools
+import watch
 from keypad import Keypad
 from tools import CallState
 
@@ -60,6 +64,11 @@ GOODBYE_RE = re.compile(
     r"that is all|that'?s it|i'?m (?:all )?(?:good|done|set)|nothing else|talk to you later)"
     r"(?:\s+(?:thanks?|thank you|now))?"
 )
+# Spanish and French, as whole short phrases (need a native speaker's review: feature 17.27)
+HOLD_OTHER_RE = re.compile(r"\b(?:un momento|espere|un segundito|espera un momento|un instante|un moment|attendez|une seconde|ne quittez pas)\b")
+GOODBYE_OTHER_RE = re.compile(
+    r"(?:(?:ok|vale|bueno|gracias|muchas gracias|merci|d'accord)\s+)*(?:adios|hasta luego|hasta pronto|eso es todo|nada mas|chao|au revoir|a bientot|c'est tout|ce sera tout|bonne journee)"
+    r"(?:\s+(?:gracias|merci))?")
 GOODBYE_GRACE_SECONDS = 1.5
 GOODBYE_MAX_WAIT_SECONDS = 10.0
 
@@ -68,14 +77,20 @@ def _norm_speech(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z' ]", " ", str(text or "").lower())).strip()
 
 
+def _fold(text: str) -> str:
+    folded = "".join(c for c in unicodedata.normalize("NFKD", str(text or "").lower()) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z' ]", " ", folded).strip()
+
+
 def is_hold_request(text: str) -> bool:
     words = _norm_speech(text)
-    return 0 < len(words.split()) <= 9 and bool(HOLD_RE.search(words))
+    return 0 < len(words.split()) <= 9 and bool(HOLD_RE.search(words) or HOLD_OTHER_RE.search(re.sub(r"\s+", " ", _fold(text))))
 
 
 def is_goodbye(text: str) -> bool:
     words = _norm_speech(text)
-    return 0 < len(words.split()) <= 7 and bool(GOODBYE_RE.fullmatch(words))
+    folded = re.sub(r"\s+", " ", _fold(text))
+    return 0 < len(words.split()) <= 7 and bool(GOODBYE_RE.fullmatch(words) or GOODBYE_OTHER_RE.fullmatch(folded))
 
 
 def hangup_api_timeout() -> float:
@@ -94,6 +109,8 @@ class CallController:
         self._goodbye_task: asyncio.Task | None = None
         self._silence_task: asyncio.Task | None = None
         self._safety_task: asyncio.Task | None = None
+        state.end_call_cb = self.request_end  # the end_call tool asks the controller (it owns the guards)
+        state.transcript_fn = self.transcript_tail
         self._limit_task: asyncio.Task | None = None
         self._fallback_task: asyncio.Task | None = None
         self._recovery_task: asyncio.Task | None = None
@@ -102,6 +119,7 @@ class CallController:
         self._escalate_task: asyncio.Task | None = None
         self._escalations = 0
         self.keypad = Keypad(self)
+        self.watch = watch.Watcher(self)
 
     # ---------- wiring ----------
     def attach(self) -> None:
@@ -111,6 +129,7 @@ class CallController:
         self.session.on("close", self._on_close)
         self.session.on("error", self._on_error)
         self.session.on("user_input_transcribed", self._on_transcript)
+        self.session.on("conversation_item_added", self.watch.on_item)
 
     def attach_room(self, room) -> None:
         """Listen for keypad presses from the phone caller."""
@@ -154,6 +173,7 @@ class CallController:
         if not getattr(ev, "is_final", True) or self._busy():
             return
         text = getattr(ev, "transcript", "")
+        self.watch.on_user(text)
         if is_hold_request(text):
             self.state.holds += 1
             self.state.hold_until = time.monotonic() + self.hold_seconds
@@ -201,7 +221,7 @@ class CallController:
         if self._busy() or self._escalations >= MAX_ESCALATIONS or self.profile is None:
             return
         self.state.escalation_reason = self.state.escalation_reason or reason
-        route = self.profile.escalation.route or self.profile.fallback_route
+        route = (self.profile.vip.route if self.state.vip else "") or self.profile.escalation.route or self.profile.fallback_route
         if not route:
             logger.info("[call_control] escalation (%s) but no transfer target is set", reason)
             return
@@ -212,7 +232,7 @@ class CallController:
                 logger.info("[call_control] escalation (%s) waits for verification", reason)
                 await self.tell_model(prompt.ESCALATION_NEEDS_VERIFICATION)
             return
-        if not self.profile.target_open(route):
+        if not self.profile.effective_route(route):
             ah = self.profile.after_hours
             alt = ah.route if ah.mode == "route" and self.profile.target_open(ah.route) else ""
             if not alt:
@@ -234,7 +254,7 @@ class CallController:
         s = self.state
         if not s.may_route():
             return "not_verified"
-        if self.profile is not None and not self.profile.target_open(route):
+        if self.profile is not None and not self.profile.effective_route(route):
             s.transfer_detail = "target_closed"
             return "target_closed"
         if s.transferring or s.end_reason == "transferred":
@@ -253,6 +273,37 @@ class CallController:
         except Exception as exc:
             logger.warning("[call_control] could not tell the model: %s", exc)
 
+    def request_end(self) -> None:
+        """The assistant decided the caller is done (any language). Same path as a spoken goodbye: let the closing
+        finish, then end, unless a transfer or a hold has started since."""
+        if self._goodbye_task is None or self._goodbye_task.done():
+            self.state.caller_goodbye = True
+            self._goodbye_task = asyncio.create_task(self._end_after_goodbye())
+
+    def transcript_tail(self, turns: int = 12) -> list[dict]:
+        """The last turns of the call with digits and emails masked, for a person taking a transferred call."""
+        items = [m for m in getattr(self.session.history, "items", []) if getattr(m, "role", None) in ("user", "assistant")]
+        out = []
+        for m in items[-turns:]:
+            text = getattr(m, "text_content", None)
+            if text is None:
+                text = " ".join(str(c) for c in (getattr(m, "content", None) or []) if isinstance(c, str))
+            out.append({"role": m.role, "text": security.mask_pii(messages.redact(text))[:400]})
+        return out
+
+    def _history_items(self) -> list[dict]:
+        """Turns for the conversation metrics: role and length only, with the text kept just long enough to count."""
+        out = []
+        try:
+            for m in getattr(self.session.history, "items", []):
+                if getattr(m, "role", None) in ("user", "assistant"):
+                    text = getattr(m, "text_content", None) or ""
+                    out.append({"role": m.role, "text": text, "interrupted": bool(getattr(m, "interrupted", False)),
+                                "t": getattr(m, "created_at", None)})
+        except Exception:
+            pass
+        return out
+
     async def _end_after_goodbye(self) -> None:
         """The caller said goodbye: let the assistant's closing finish, then end the call."""
         await asyncio.sleep(GOODBYE_GRACE_SECONDS)
@@ -260,7 +311,7 @@ class CallController:
         while waited < GOODBYE_MAX_WAIT_SECONDS and getattr(self.session, "agent_state", "listening") in ("speaking", "thinking"):
             await asyncio.sleep(0.25)
             waited += 0.25
-        if self._busy() or not self.state.caller_goodbye:
+        if self._busy() or not self.state.caller_goodbye or self.state.hold_until > time.monotonic():
             return
         logger.info("[call_control] caller said goodbye, ending the call")
         self._ending = True
@@ -344,7 +395,7 @@ class CallController:
                 await self.hang_up("silence")
                 return
             self.state.silence_prompts += 1
-            await self._say(prompt.SILENCE_REPROMPT_INSTRUCTIONS)
+            await self._say(prompt.silence_instructions(self.state.silence_prompts, bool(self.profile and self.profile.messages.enabled)))
             await asyncio.sleep(self.silence_timeout)
             if getattr(self.session, "user_state", "away") != "away":
                 return  # the caller answered
@@ -442,12 +493,23 @@ class CallController:
             "faq_hits": s.faq_hits,
             "faq_misses": s.faq_misses,
             "safety_events": s.safety_events,
+            "vip": s.vip,
+            "overflow_from": s.overflow_from,
+            "end_requests": s.end_requests,
             "escalation": s.escalation_reason,
             "handoff_reason": s.handoff_reason,
             "handoff_source": s.handoff_source,
             "silence_prompts": s.silence_prompts,
             "model_recoveries": s.model_recoveries,
             "end_reason": s.end_reason or "caller_hung_up",
+            "outcome": observability.outcome_code(s),
+            "guardrail_flags": sorted(set(s.guardrail_flags)),
+            "injection_attempts": s.injection_attempts,
+            "tone": sorted(s.tone),
+            "accessibility": s.accessibility,
+            "intents": list(dict.fromkeys(s.intents)),
+            "actions": dict(getattr(getattr(s, "layer", None), "counts", {}) or {}),
+            "sensitive_capture": s.sensitive_capture,
         }
         out.update(_latency(self.session))
         out["usage"] = _usage(self.session)
@@ -462,9 +524,20 @@ class CallController:
             except Exception:
                 pass
         try:
-            logger.info("[call_summary] %s", json.dumps(self.summary(), default=str))
+            summary = self.summary()
+            logger.info("[call_summary] %s", json.dumps(summary, default=str))
+            if self.profile is not None and self.profile.retention.calls_days > 0:  # 7.2: one record per call, no caller words
+                record = observability.build_record(self.state, summary, self._history_items())
+                await asyncio.wait_for(asyncio.to_thread(observability.save_record, record), timeout=5)
+                if self.state.caller_e164 and self.profile.memory.enabled:
+                    import callers
+
+                    await asyncio.to_thread(callers.remember, self.state.tenant_id, self.state.caller_e164,
+                                            topic=(self.state.intents[-1] if self.state.intents else ""),
+                                            open_case=self.state.open_case, outcome=record["outcome"],
+                                            days=self.profile.memory.retention_days)
         except Exception as exc:
-            logger.warning("[call_summary] failed: %s", exc)
+            logger.warning("[call_summary] failed: %s", type(exc).__name__)
 
 
 async def _await(handle) -> None:
