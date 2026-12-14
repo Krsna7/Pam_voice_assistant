@@ -64,11 +64,42 @@ class CallState:
     faq_hits: int = 0  # answer_question found an entry
     faq_misses: int = 0  # it found none (the caller was offered a person or a message)
     safety_events: int = 0  # times the safety line was spoken
+    end_requests: int = 0  # times the assistant asked to end the call
+    vip: bool = False  # recognised from the caller ID against the profile's priority list
+    overflow_from: str = ""  # the target that was closed or refused, when the call went to its overflow
+    end_call_cb: object = None  # set by CallController: ends the call after the assistant's goodbye
+    transcript_fn: object = None  # set by CallController: the last turns, for the handoff record
     escalation_reason: str = ""  # why code sent the caller to a person: requested | frustrated | failed_twice | sensitive
     escalation_pending: str = ""  # an escalation waiting for verification to finish
     confused_streak: int = 0  # caller turns in a row that said the assistant did not understand
     handoff_reason: str = ""
     handoff_source: str = ""  # speech | keypad | escalation
+    # --- Phases 3 to 9 (everything below is private to the call; summaries carry counts and names only) ---
+    caller_key: str = ""  # salted hash of the caller's number: memory, limits, ownership of bookings
+    caller_e164: str = ""  # the caller-ID number, held in memory only (never logged); where a text or code is sent
+    step_up_ok: bool = False  # a PIN, date of birth or one-time code passed (feature 3.7)
+    privacy_ok: bool = False  # the caller said it is fine to talk about sensitive details now (20.21)
+    payable: float | None = None  # the one amount a payment link may be for, set by a bill lookup
+    intake_run: object = None
+    script_run: object = None
+    layer: object = None  # the ActionLayer
+    stepup: object = None
+    memory_entry: dict | None = None
+    topics_said: set = field(default_factory=set)  # sensitive-topic disclaimers already spoken
+    guardrail_flags: list = field(default_factory=list)  # names only
+    injection_attempts: int = 0
+    tone: set = field(default_factory=set)  # tags seen: rushed, anxious, angry, ...
+    accessibility: bool = False
+    sensitive_capture: bool = False  # card or private details being given: nothing is kept (feature 18.41)
+    intents: list = field(default_factory=list)  # what the call was about, for containment (11.15)
+    resolved: list = field(default_factory=list)  # intents finished without a person
+    outcome: str = ""  # one code per call (feature 7.3)
+    consents: dict = field(default_factory=dict)
+    shadow: bool = False  # the assistant is only listening; a person has the call (17.15)
+    long_story: bool = False
+    open_case: str = ""  # a ticket opened on this call
+    intake_urgent: str = ""  # emergency | urgent, set when an intake answer matched a rule
+    parked_intake: object = None  # an earlier form set aside by a digression
 
     def may_route(self) -> bool:
         return (not self.verification_required) or self.verified or self.attempts >= self.max_attempts
@@ -280,6 +311,15 @@ async def verify_caller_id(participant, registry_file: str = "") -> tuple[bool, 
     return bool(candidates), False
 
 
+def is_vip(profile, participant) -> bool:
+    """Is the caller on the profile's priority list? Decided from the caller ID, never from what is said (18.31)."""
+    if profile is None or not (profile.vip.numbers or profile.vip.numbers_env):
+        return False
+    wanted = {normalize_phone_number(n) for n in profile.vip.all_numbers()}
+    wanted.discard("")
+    return any(c in wanted for c in (normalize_phone_number(n) for n in caller_numbers(participant)))
+
+
 def filler_delay(state: "CallState | None" = None) -> float:
     """Seconds a slow step runs before the filler line: environment variable, then profile, then 2.5."""
     if os.getenv("FILLER_DELAY_SECONDS", "").strip():
@@ -425,6 +465,9 @@ async def sip_transfer(destination: str, label: str, *, job_ctx=None, before=Non
         return fail("error", "error")
 
 
+OVERFLOW_ON = ("carrier_rejected", "timeout", "server_error", "error", "no_target")
+
+
 async def _transfer(ctx: RunContext | None, route: str, *, state: CallState | None = None, source: str = "speech",
                     reason: str = "", summary: str = "") -> str:
     """The one router: spoken requests, keypad presses and escalations all pass through these checks."""
@@ -439,10 +482,15 @@ async def _transfer(ctx: RunContext | None, route: str, *, state: CallState | No
         logger.warning("[%s] refused: caller not verified (attempts=%d)", label, state.attempts)
         return "not_verified"
     # Hours are checked here, in code: the model cannot send a caller to a team that is closed.
-    if profile is not None and not profile.target_open(route):
-        logger.info("[%s] refused: target closed", label)
-        state.transfer_detail = "target_closed"
-        return "target_closed"
+    if profile is not None:
+        actual = profile.effective_route(route)
+        if not actual:
+            logger.info("[%s] refused: target closed", label)
+            state.transfer_detail = "target_closed"
+            return "target_closed"
+        if actual != route:  # closed: its overflow target takes the call (17.3)
+            logger.info("[%s] target closed, using overflow %s", label, actual)
+            state.overflow_from, route, label = route, actual, f"transfer_to_{actual}"
     # One transfer per call. A realtime model can emit the tool call again while the REFER is
     # running (the caller says "hello?", a fresh turn repeats it), and a second REFER can drop the
     # call. Checked and set with no await in between, so two concurrent calls cannot both pass.
@@ -459,6 +507,14 @@ async def _transfer(ctx: RunContext | None, route: str, *, state: CallState | No
             transfer_target(route, state), label, before=lambda: _wait_for_announcement(ctx, label), state=state,
             headers={"X-Handoff-Reason": reason},
         )
+        # refused by the carrier or timed out: try the target's overflow once (17.3)
+        alt = profile.transfer_targets[route].overflow if profile is not None else ""
+        if (result != "transferred" and alt and not state.overflow_from and profile.target_open(alt)
+                and state.transfer_detail in OVERFLOW_ON):
+            logger.info("[%s] transfer failed (%s), trying overflow %s", label, state.transfer_detail, alt)
+            state.overflow_from, state.route = route, alt
+            result = await sip_transfer(transfer_target(alt, state), f"transfer_to_{alt}", state=state,
+                                        headers={"X-Handoff-Reason": reason})
     finally:
         state.transferring = False
     state.transfer_result = result
@@ -567,6 +623,25 @@ async def answer_question(ctx: RunContext, question: str) -> str:
 
 
 @function_tool
+async def end_call(ctx: RunContext) -> str:
+    """End the call once the caller has clearly said they are done (in any language). Say a short goodbye first."""
+    state = _state(ctx)
+    now = time.monotonic()
+    if state.transferring or state.end_reason == "transferred":
+        return "not_now: a transfer is in progress"
+    if state.hold_until > now:
+        return "not_now: the caller asked you to hold"
+    if state.safety_events and not state.caller_goodbye:
+        return "not_now: the caller may be in danger; stay on the line"
+    callback = state.end_call_cb
+    if not callable(callback):
+        return "not_now"
+    state.end_requests += 1
+    callback()
+    return "ok: say a short goodbye now; the call ends after you finish"
+
+
+@function_tool
 async def transfer_to_pts(ctx: RunContext) -> str:
     """Transfer caller to Premium Tech Support."""
     return await _transfer(ctx, "pts")
@@ -600,6 +675,8 @@ def tools_for(profile) -> list:
         out.append(service_info)
     if profile.faqs:
         out.append(answer_question)
+    if profile.limits.model_may_end_call:
+        out.append(end_call)
     if profile.messages.enabled:
         out.append(take_message)
     return out
