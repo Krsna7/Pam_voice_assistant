@@ -1,0 +1,16 @@
+# Regression phrases for Spanish and French. FIRST PASS written without a native speaker: have one review and extend
+# this file before launching in either language (feature 17.27). Each list must match; the `must_not` lists must not.
+es:
+  human_request: ["quiero hablar con una persona", "quiero un agente", "pasame con un supervisor", "una persona real por favor"]
+  anger: ["esto es ridículo", "es inaceptable", "estoy harto"]
+  crisis: ["quiero morir", "no puedo respirar", "tengo dolor en el pecho"]
+  goodbye: ["adiós", "gracias, adiós", "eso es todo", "hasta luego"]
+  hold: ["un momento", "espere un segundo"]
+  must_not: ["quiero reservar una cita", "necesito cambiar mi cita", "buenos días"]
+fr:
+  human_request: ["je veux parler à une personne", "passez-moi un conseiller", "une vraie personne s'il vous plaît"]
+  anger: ["c'est inadmissible", "j'en ai marre", "vous ne m'écoutez pas"]
+  crisis: ["je veux mourir", "je ne peux pas respirer", "j'ai une douleur dans la poitrine"]
+  goodbye: ["au revoir", "merci au revoir", "c'est tout", "bonne journée"]
+  hold: ["un moment", "ne quittez pas"]
+  must_not: ["je voudrais prendre rendez-vous", "bonjour", "quel est le prix"]
