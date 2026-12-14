@@ -1,0 +1,173 @@
+# Industry pack: insurance. FICTIONAL business and data; copy with scripts/new_client.py, then set the numbers and connectors.
+id: pack_insurance
+tenant_id: pack_insurance
+name: Example Insurance Agency
+industry: insurance
+numbers: []
+languages:
+- en
+- es
+voice:
+  persona: a calm, careful service representative
+  assistant_name: Jordan
+disclosure:
+  ai_line: This is Jordan, the automated assistant for Example Insurance Agency.
+  recording_line: This call may be recorded to help us serve you better.
+  recording_objection: continue_unrecorded
+  ai_objection: handoff
+greeting:
+  verified: How can I help you today?
+  unverified: How can I help you today?
+  after_hours: Example Insurance Agency is closed right now and opens {next_open}. I can take a message or help with a few
+    things.
+  holiday: Example Insurance Agency is closed today for {holiday} and opens {next_open}.
+  closure: '{banner} We open {next_open}.'
+verification:
+  required: false
+hours:
+  timezone: America/New_York
+  weekly: &id001
+    mon:
+    - 09:00-17:00
+    tue:
+    - 09:00-17:00
+    wed:
+    - 09:00-17:00
+    thu:
+    - 09:00-17:00
+    fri:
+    - 09:00-17:00
+after_hours:
+  mode: message
+transfer_targets:
+  service:
+    label: customer service
+    number_env: PACK_INS_SERVICE
+    hours:
+      timezone: America/New_York
+      weekly: *id001
+  claims:
+    label: the claims team
+    number_env: PACK_INS_CLAIMS
+    hours:
+      timezone: America/New_York
+      weekly: *id001
+fallback_route: service
+messages:
+  enabled: true
+escalation:
+  route: service
+limits:
+  model_may_end_call: true
+safety:
+  region: US
+flow: []
+keypad:
+  menu:
+    '1': service
+    '2': claims
+connectors:
+  tickets:
+    kind: fake
+  contacts:
+    kind: fake
+  lookup:
+    kind: fake
+  sms:
+    kind: fake
+  payments:
+    kind: fake
+memory:
+  enabled: true
+  retention_days: 90
+actions:
+  step_up: dob
+  tiers:
+    read: true
+    write: true
+    money: true
+extra_rules:
+- Never give medical, legal or financial advice.
+- Do not ask for or repeat card numbers or health details.
+lookups:
+- id: bill
+  name: your premium
+  ask: your policy number
+  say:
+  - balance
+  - due_date
+  sensitive: true
+account_changes:
+- email
+- phone
+- address
+intakes:
+- id: claim
+  name: First notice of loss
+  triggers:
+  - accident
+  - claim
+  - damage
+  - stolen
+  fields:
+  - &id002
+    id: name
+    ask: May I have your name?
+    kind: name
+    spell: true
+  - &id003
+    id: phone
+    ask: What's the best number to reach you?
+    kind: phone
+  - id: policy
+    ask: What's your policy number, if you have it?
+    kind: text
+    required: false
+  - id: when
+    ask: When did it happen?
+    kind: date
+    past: true
+  - id: where
+    ask: Where did it happen?
+    kind: address
+  - id: injuries
+    ask: Is anyone hurt?
+    kind: yesno
+  - id: what
+    ask: Briefly, what happened?
+    kind: text
+  rules:
+  - field: injuries
+    equals: 'yes'
+    level: emergency
+    route: claims
+    line: If anyone is hurt, please call 911 first.
+  ticket: true
+- id: certificate
+  name: Certificate of insurance
+  triggers:
+  - certificate
+  - proof of insurance
+  fields:
+  - *id002
+  - *id003
+  - id: holder
+    ask: Who is the certificate for?
+    kind: text
+  - id: email
+    ask: What email should we send it to?
+    kind: email
+    spell: true
+  ticket: true
+guardrails:
+  topics:
+  - id: coverage
+    patterns:
+    - am i covered
+    - will it be covered
+    - is it covered
+    disclaimer: I can't decide what's covered. An agent will review your policy and tell you for certain.
+    route: service
+  forbid_promises: true
+links:
+  claim_form: https://example.com/claims

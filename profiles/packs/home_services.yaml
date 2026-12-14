@@ -1,0 +1,188 @@
+# Industry pack: home services. FICTIONAL business and data; copy with scripts/new_client.py, then set the numbers and connectors.
+id: pack_home
+tenant_id: pack_home
+name: Example Home Services
+industry: home_services
+numbers: []
+languages:
+- en
+- es
+voice:
+  persona: a practical dispatcher who keeps it brief
+  assistant_name: Sam
+disclosure:
+  ai_line: This is Sam, the automated assistant for Example Home Services.
+  recording_line: This call may be recorded to help us serve you better.
+  recording_objection: continue_unrecorded
+  ai_objection: handoff
+greeting:
+  verified: How can I help you today?
+  unverified: How can I help you today?
+  after_hours: Example Home Services is closed right now and opens {next_open}. I can take a message or help with a few things.
+  holiday: Example Home Services is closed today for {holiday} and opens {next_open}.
+  closure: '{banner} We open {next_open}.'
+verification:
+  required: false
+hours:
+  timezone: America/New_York
+  weekly:
+    mon:
+    - 09:00-17:00
+    tue:
+    - 09:00-17:00
+    wed:
+    - 09:00-17:00
+    thu:
+    - 09:00-17:00
+    fri:
+    - 09:00-17:00
+after_hours:
+  mode: route
+  route: dispatch
+  line: After hours, connect only true emergencies (gas smell, flooding, no heat in freezing weather, sparks or smoke); take
+    a message for everything else.
+transfer_targets:
+  dispatch:
+    label: dispatch
+    number_env: PACK_HOME_DISPATCH
+    announce: Connecting you with dispatch now.
+  owner:
+    label: the owner
+    number_env: PACK_HOME_OWNER
+fallback_route: dispatch
+messages:
+  enabled: true
+escalation:
+  route: dispatch
+limits:
+  model_may_end_call: true
+safety:
+  region: US
+flow: []
+keypad:
+  menu:
+    '1': dispatch
+connectors:
+  calendar:
+    kind: fake
+  tickets:
+    kind: fake
+  sms:
+    kind: fake
+memory:
+  enabled: true
+  retention_days: 90
+actions:
+  tiers:
+    read: true
+    write: true
+    money: false
+extra_rules:
+- Never give medical, legal or financial advice.
+- Do not ask for or repeat card numbers or health details.
+services:
+- id: repair
+  name: Repair visit
+  aliases:
+  - fix
+  - service call
+  duration_min: 90
+  price: $89 diagnostic
+- id: estimate
+  name: Free estimate
+  aliases:
+  - quote
+  duration_min: 60
+booking:
+  enabled: true
+  default_duration_min: 90
+  slot_step_min: 60
+  resources:
+  - id: tech_1
+    name: Technician 1
+  - id: tech_2
+    name: Technician 2
+intakes:
+- id: service_request
+  name: Service request
+  triggers:
+  - broken
+  - not working
+  - leak
+  - no heat
+  fields:
+  - &id001
+    id: name
+    ask: May I have your name?
+    kind: name
+    spell: true
+  - &id002
+    id: phone
+    ask: What's the best number to reach you?
+    kind: phone
+  - id: address
+    ask: What's the address for the visit?
+    kind: address
+  - id: issue
+    ask: What kind of problem is it?
+    kind: choice
+    choices:
+    - plumbing
+    - heating
+    - cooling
+    - electrical
+    - other
+  - id: danger
+    ask: Do you smell gas, see smoke or have water flooding in right now?
+    kind: yesno
+  - id: details
+    ask: Tell me a little about what's happening.
+    kind: text
+    required: false
+  rules:
+  - field: danger
+    equals: 'yes'
+    level: emergency
+    route: dispatch
+    line: That sounds dangerous. If you smell gas or see smoke, leave the building and call 911 now.
+  ticket: true
+- id: quote
+  name: Quote request
+  triggers:
+  - how much
+  - estimate
+  fields:
+  - *id001
+  - *id002
+  - id: address
+    ask: What's the address?
+    kind: address
+  - id: job
+    ask: What work do you need quoted?
+    kind: text
+  - id: budget
+    ask: Is there a budget you're working with?
+    kind: text
+    required: false
+  - id: timing
+    ask: How soon do you want it done?
+    kind: choice
+    choices:
+    - this week
+    - this month
+    - just planning
+  rules:
+  - field: timing
+    equals: this week
+    points: 5
+  - field: timing
+    equals: this month
+    points: 3
+  hot_score: 5
+  hot_route: owner
+  ticket: true
+outbound:
+  enabled: true
+account_changes: []
+links:
+  estimate_form: https://example.com/estimate

@@ -1,0 +1,121 @@
+# Industry pack: fitness. FICTIONAL business and data; copy with scripts/new_client.py, then set the numbers and connectors.
+id: pack_fitness
+tenant_id: pack_fitness
+name: Example Fitness
+industry: fitness
+numbers: []
+languages:
+- en
+- es
+voice:
+  persona: an upbeat, helpful membership assistant
+  assistant_name: Quinn
+disclosure:
+  ai_line: This is Quinn, the automated assistant for Example Fitness.
+  recording_line: This call may be recorded to help us serve you better.
+  recording_objection: continue_unrecorded
+  ai_objection: handoff
+greeting:
+  verified: How can I help you today?
+  unverified: How can I help you today?
+  after_hours: Example Fitness is closed right now and opens {next_open}. I can take a message or help with a few things.
+  holiday: Example Fitness is closed today for {holiday} and opens {next_open}.
+  closure: '{banner} We open {next_open}.'
+verification:
+  required: false
+hours:
+  timezone: America/New_York
+  weekly:
+    mon:
+    - 06:00-21:00
+    tue:
+    - 06:00-21:00
+    wed:
+    - 06:00-21:00
+    thu:
+    - 06:00-21:00
+    fri:
+    - 06:00-21:00
+    sat:
+    - 06:00-21:00
+    sun:
+    - 06:00-21:00
+after_hours:
+  mode: message
+transfer_targets:
+  membership:
+    label: the membership team
+    number_env: PACK_FIT_MEMBERSHIP
+  retention:
+    label: the membership manager
+    number_env: PACK_FIT_MANAGER
+fallback_route: membership
+messages:
+  enabled: true
+escalation:
+  route: membership
+limits:
+  model_may_end_call: true
+safety:
+  region: US
+flow: []
+keypad:
+  menu:
+    '1': membership
+connectors:
+  calendar:
+    kind: fake
+  contacts:
+    kind: fake
+  sms:
+    kind: fake
+  tickets:
+    kind: fake
+memory:
+  enabled: true
+  retention_days: 90
+actions:
+  step_up: dob
+extra_rules:
+- Never give medical, legal or financial advice.
+- Do not ask for or repeat card numbers or health details.
+retention_route: retention
+booking:
+  enabled: true
+  default_duration_min: 60
+  classes:
+  - id: yoga
+    name: Saturday yoga
+    start: '2026-12-19T09:00:00'
+    capacity: 12
+    prep: Bring a mat and water.
+  - id: spin
+    name: Evening spin
+    start: '2026-12-17T18:30:00'
+    capacity: 20
+  resources:
+  - id: trainer
+    name: Personal trainer
+services:
+- id: tour
+  name: Facility tour
+  duration_min: 30
+- id: pt
+  name: Personal training session
+  duration_min: 60
+  price: $70
+account_changes:
+- email
+- phone
+- freeze
+- cancel
+consent:
+  topics:
+    promotions: Would you like to hear about this month's offer?
+guardrails:
+  offers:
+  - id: join
+    text: Join this month and the enrollment fee is waived.
+    price: $0 enrollment
+    valid_to: '2099-12-31'
+    needs_consent: true

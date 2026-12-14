@@ -1,0 +1,150 @@
+# Industry pack: law office. FICTIONAL business and data; copy with scripts/new_client.py, then set the numbers and connectors.
+id: pack_law
+tenant_id: pack_law
+name: Example Law Office
+industry: legal
+numbers: []
+languages:
+- en
+- es
+voice:
+  persona: a discreet, courteous intake assistant
+  assistant_name: Riley
+disclosure:
+  ai_line: This is Riley, the automated assistant for Example Law Office.
+  recording_line: This call may be recorded to help us serve you better.
+  recording_objection: continue_unrecorded
+  ai_objection: handoff
+greeting:
+  verified: How can I help you today?
+  unverified: How can I help you today?
+  after_hours: Example Law Office is closed right now and opens {next_open}. I can take a message or help with a few things.
+  holiday: Example Law Office is closed today for {holiday} and opens {next_open}.
+  closure: '{banner} We open {next_open}.'
+verification:
+  required: false
+hours:
+  timezone: America/New_York
+  weekly: &id001
+    mon:
+    - 09:00-17:00
+    tue:
+    - 09:00-17:00
+    wed:
+    - 09:00-17:00
+    thu:
+    - 09:00-17:00
+    fri:
+    - 09:00-17:00
+after_hours:
+  mode: message
+transfer_targets:
+  reception:
+    label: reception
+    number_env: PACK_LAW_RECEPTION
+    hours:
+      timezone: America/New_York
+      weekly: *id001
+fallback_route: reception
+messages:
+  enabled: true
+escalation:
+  route: reception
+limits:
+  model_may_end_call: true
+safety:
+  region: US
+flow: []
+keypad:
+  menu:
+    '1': reception
+connectors:
+  tickets:
+    kind: fake
+  sms:
+    kind: fake
+memory:
+  enabled: true
+  retention_days: 90
+actions:
+  tiers:
+    read: true
+    write: true
+    money: false
+extra_rules:
+- Never give legal advice or predict an outcome.
+- Never confirm whether someone is a client.
+consent:
+  topics:
+    contact: Is it all right if the office contacts you at this number about your matter?
+intakes:
+- id: matter
+  name: New matter
+  triggers:
+  - lawyer
+  - attorney
+  - case
+  - legal help
+  fields:
+  - id: name
+    ask: May I have your name?
+    kind: name
+    spell: true
+  - id: phone
+    ask: What's the best number to reach you?
+    kind: phone
+  - id: area
+    ask: What kind of matter is it?
+    kind: choice
+    choices:
+    - family
+    - criminal
+    - immigration
+    - business
+    - injury
+    - estate
+    - other
+  - id: opposing
+    ask: Who is the other party, so we can check for conflicts?
+    kind: name
+  - id: deadline
+    ask: Is there a court date or deadline coming up?
+    kind: yesno
+  - id: deadline_date
+    ask: When is it?
+    kind: date
+    when:
+      field: deadline
+      equals: 'yes'
+  - id: callback
+    ask: When is a good time for an attorney to call you?
+    kind: text
+    required: false
+  rules:
+  - field: deadline
+    equals: 'yes'
+    level: urgent
+    route: reception
+    line: A deadline matters, so I'll flag this as urgent.
+  - field: area
+    equals: criminal
+    points: 5
+  - field: area
+    equals: injury
+    points: 5
+  hot_score: 5
+  hot_route: reception
+  ticket: true
+guardrails:
+  topics:
+  - id: legal
+    patterns:
+    - should i sue
+    - do i have a case
+    - what are my rights
+    - will i win
+    - is it legal
+    disclaimer: I'm not able to give legal advice. I can take your details so an attorney can speak with you.
+    route: reception
+  blocked_terms:
+  - guaranteed result
