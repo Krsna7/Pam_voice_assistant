@@ -1,0 +1,157 @@
+# Industry pack: auto service. FICTIONAL business and data; copy with scripts/new_client.py, then set the numbers and connectors.
+id: pack_auto
+tenant_id: pack_auto
+name: Example Auto Care
+industry: automotive
+numbers: []
+languages:
+- en
+- es
+voice:
+  persona: a straightforward service advisor
+  assistant_name: Drew
+disclosure:
+  ai_line: This is Drew, the automated assistant for Example Auto Care.
+  recording_line: This call may be recorded to help us serve you better.
+  recording_objection: continue_unrecorded
+  ai_objection: handoff
+greeting:
+  verified: How can I help you today?
+  unverified: How can I help you today?
+  after_hours: Example Auto Care is closed right now and opens {next_open}. I can take a message or help with a few things.
+  holiday: Example Auto Care is closed today for {holiday} and opens {next_open}.
+  closure: '{banner} We open {next_open}.'
+verification:
+  required: false
+hours:
+  timezone: America/New_York
+  weekly:
+    mon:
+    - 07:30-18:00
+    tue:
+    - 07:30-18:00
+    wed:
+    - 07:30-18:00
+    thu:
+    - 07:30-18:00
+    fri:
+    - 07:30-18:00
+    sat:
+    - 08:00-13:00
+after_hours:
+  mode: message
+transfer_targets:
+  service_desk:
+    label: the service desk
+    number_env: PACK_AUTO_DESK
+fallback_route: service_desk
+messages:
+  enabled: true
+escalation:
+  route: service_desk
+limits:
+  model_may_end_call: true
+safety:
+  region: US
+flow: []
+keypad:
+  menu:
+    '1': service_desk
+connectors:
+  calendar:
+    kind: fake
+  tickets:
+    kind: fake
+  lookup:
+    kind: fake
+  sms:
+    kind: fake
+memory:
+  enabled: true
+  retention_days: 90
+actions:
+  tiers:
+    read: true
+    write: true
+    money: false
+extra_rules:
+- Never give medical, legal or financial advice.
+- Do not ask for or repeat card numbers or health details.
+services:
+- id: oil
+  name: Oil change
+  aliases:
+  - oil
+  duration_min: 45
+  price: $59
+- id: brakes
+  name: Brake inspection
+  aliases:
+  - brakes
+  duration_min: 60
+  price: $39
+- id: diag
+  name: Diagnostic
+  aliases:
+  - check engine
+  - warning light
+  duration_min: 60
+  price: $99
+booking:
+  enabled: true
+  default_duration_min: 60
+  slot_step_min: 30
+  resources:
+  - id: bay
+    name: Service bay
+lookups:
+- id: repair_order
+  name: your repair order
+  ask: the repair order number or your plate
+  say:
+  - status
+  - ready_by
+  - balance
+  verified_only: false
+intakes:
+- id: vehicle
+  name: Vehicle details
+  triggers:
+  - car
+  - truck
+  - vehicle
+  fields:
+  - id: name
+    ask: May I have your name?
+    kind: name
+    spell: true
+  - id: phone
+    ask: What's the best number to reach you?
+    kind: phone
+  - id: plate
+    ask: What's the license plate?
+    kind: text
+  - id: vehicle
+    ask: What year, make and model?
+    kind: text
+  - id: symptom
+    ask: What's the car doing?
+    kind: text
+    required: false
+  - id: drivable
+    ask: Is it safe to drive?
+    kind: yesno
+  rules:
+  - field: drivable
+    equals: 'no'
+    points: 3
+  ticket: true
+guardrails:
+  blocked_terms:
+  - guaranteed fix
+  offers:
+  - id: oil_special
+    text: Synthetic oil change special
+    price: $49
+    valid_to: '2099-12-31'
+    needs_consent: true

@@ -7,7 +7,7 @@ tags: [build-record, status]
 Status of each build phase. Feature IDs refer to `notes/02-product/FEATURES.md`; the phase plan and exit gates are in `notes/03-plan/BUILD_PLAN.md`.
 "Verified" means an offline test passes. Nothing here has been run against a live phone call or a real model provider yet.
 
-Test suite: 389 offline tests, all passing (`python -m pytest -q`), plus 25 scenarios in `evals/scenarios/`.
+Test suite: 624 offline tests, all passing (`python -m pytest -q`; the portal tests need `fastapi`, so run it in an environment that has the backend requirements), plus 40 scenarios in `evals/scenarios/` and `evals/redteam/`.
 
 ## Status at a glance
 ```mermaid
@@ -26,11 +26,9 @@ flowchart LR
     classDef done fill:#d9f2d9,stroke:#2e7d32,color:#000
     classDef next fill:#fff3cd,stroke:#b8860b,color:#000
     classDef todo fill:#f2f2f2,stroke:#999,color:#000
-    class P0,P1 done
-    class P2 next
-    class P3,P4,P5,P6,P7,P8,P9,P10,P11 todo
+    class P0,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,P11 done
 ```
-Green: built and verified offline. Yellow: next. Grey: not started. The UI track (U0 to U5) runs alongside and has not started; see [BUILD_PLAN](BUILD_PLAN.md).
+Green: built and verified offline (not live; parts of Phase 2 that need a live call are listed in its section). The UI track (U0 to U5) is built offline too; see [BUILD_PLAN](BUILD_PLAN.md). Nothing is checked on a live call, a real provider, a real client system or a real browser session.
 
 ## What "verified" covers
 ```mermaid
@@ -113,8 +111,15 @@ Built and verified offline with fakes. Nothing has run on a live call, and no re
 | 14.1, 14.5 | Handoff record (reason code, short summary, verified or not) saved before each transfer; `X-Handoff-Reason` SIP header | Built, verified offline. Whether the carrier forwards the header, and whether the receiving person ever sees the record, are not verified |
 | 14.4, 17.13 | Escalation in code: asked for a person, angry, two confused turns in a row, or a sensitive phrase from the profile. The verification gate is not weakened: the caller is asked to finish verifying, then connected. Closed target: the after-hours route, else the caller is told no one is available. At most 2 attempts per call | Built, verified offline. English phrases only; the rules err toward doing nothing |
 | – | After-hours mode `message` in the profile | Built |
+| 1.13 | Second-model fallback: `FALLBACK_PROVIDER` wraps the two realtime models in LiveKit's `RealtimeModelFallbackAdapter` (it keeps the chat context across a swap). If the two cannot be combined, the call uses the main model alone | Built, verified offline with the real classes. Never swapped on a live failure; the swap itself needs a live check |
+| 17.3 | Overflow: a target's `overflow` route takes the call when the target is closed, and once more when the carrier refuses or times out the transfer. Applies to speech, keypad and escalation, since they share the router | Built, verified offline. A target that is busy or does not answer after a **blind** transfer cannot be seen from here; that needs the warm transfer below |
+| 18.31 | Priority callers recognised from caller ID (profile `vip`); their request for a person goes to `vip.route`; the prompt is told. Verification is not skipped | Built, verified offline. Real caller-ID formats from a carrier untested |
+| 20.26 | `end_call` tool: ends the call in any language after the closing line, refused during a transfer, a hold, or after a safety phrase. **Our own thin tool**, not the framework's `EndCallTool`: that tool deletes the room itself and cannot be vetoed by our guards; ours goes through the same guarded goodbye path as the spoken-goodbye detector. Default off (`limits.model_may_end_call`) until a live check; on in the dental demo | Built, verified offline |
+| 14.2, 14.3 | Handoff record now carries a screen pop (verified, priority, overflow, FAQ hits and misses, safety events) and, if the profile asks, the last turns with digits and emails masked | Built, verified offline. Nothing shows the record to the person yet (inbox: U2) |
+| 17.4 | Outage forwarding is a carrier setting: steps and a test are in `TELEPHONY.md` section 4 | Written, not tested with a carrier |
+| 17.12 | Wording audit: a test over every scripted line and profile greeting rejects reflexive phrases and menu-style lists | Built |
 
-Not built in Phase 2: 1.13 second-model fallback, 1.14 warm transfer, 1.15 transfer-then-resume, 1.17 hold music, 17.3 overflow, 17.4 outage forwarding (carrier setting), 14.2 screen pop, 14.3 transcript with the case, 14.6 hand back, 18.31 VIP, 18.39 presence, 18.40 voicemail transcription, 1.23, 20.26 end call in any language. The ones that need a live call or a person to test are warm transfer, hold music, the second-model fallback and 20.26.
+Not built in Phase 2, and why: 1.14 warm transfer, 1.15 transfer-then-resume, 14.6 hand back and 1.17 hold music need a live call with a second phone (LiveKit has `WarmTransferTask` and `BackgroundAudioPlayer`; both need a live check first); 18.39 presence-aware transfer needs a presence source, which is a connector (Phase 4); 18.40 voicemail transcription needs recording and speech-to-text (Phase 4 and 9); 1.23 bystander-voice filtering needs live audio.
 
 ## Phase 3: first slice (answers from the business's own text, safety line)
 
@@ -125,10 +130,51 @@ Built and verified offline (`tests/test_phase3.py`, scenarios S-301 to S-304). N
 | 4.4, 11.14, 15.1 | `answer_question` tool over the profile's `faqs`: found by word overlap in code (`src/knowledge.py`), returns the business's own answer or `no_answer`; the prompt says to read back only that and to offer a message or a person on a miss. Counts `faq_hits` and `faq_misses` in the call summary; logs the entry id, never the question | Built, verified offline. Partial: no document or website ingestion with human review (18.44), no embeddings, no cited source spoken |
 | 20.17 | Safety line: danger phrases (self-harm, violence or abuse, medical emergency) are caught in code from the caller's words and the profile's scripted line is spoken at once (default: call 911, or 988 for self-harm; set per country). Not gated by verification or hours; at most twice a call; optional `safety.route` also connects a person; the text is never logged | Built, verified offline. English phrases only; real speech untested, and wording of false positives and misses needs a live check |
 
-Not built in Phase 3 yet: 12.x intent, slot filling and read-back, 20.9 repair ladder, 20.10 to 20.16, 20.18 to 20.20, 18.30 scripted disclaimers beyond the safety line, 15.2 to 15.4 guardrails and injection defence, 18.44 ingestion.
+## Phases 3 to 11 and the UI track (built offline, 2026-12-14)
+
+Everything below passes offline tests and scenarios against fakes. **None of it has run on a live call, a real provider, a real client system or a real browser session.** Status markers in `FEATURES.md` use ◐ for this state. Where a "done" test needs a live call it is listed under "unverified".
+
+### Phase 3: conversation intelligence
+`src/dates.py` (relative dates in code, "next Friday" flagged as ambiguous, past dates for claims), `src/spoken.py` (digits, dates, times, money, emails, spelled words, two or three options at a time), `src/intake.py` (slot-by-slot forms with validation, conditional questions, read-back that skips sensitive fields, urgency rules, scoring), `src/tone.py` (rushed, anxious, confused, angry, slow, third party, venting, probing, complaint, repeat; the repair ladder), `src/callers.py` (hashed caller memory with expiry), `src/guardrails.py` (promises, advice, blocked terms, competitors, unapproved prices; injection detector; approved-offers list), `src/watch.py` (wires these into the live call: card number nudge, injection reminders, sensitive-topic disclaimers said exactly once, robocall phrase, tone hints, accessibility slow mode, output correction), `src/prompt_ext.py`, Spanish and French phrase sets, `src/ingest.py` (website or pasted text to FAQ candidates a person must approve). Tests: `test_spoken_dates.py`, `test_intake.py`, `test_watch_observability.py`, `test_redteam_languages.py`.
+Unverified: how the real models follow the injected hints; Spanish and French wording (first pass, needs a native speaker); speech-vocabulary boosting, intent confidence and pre-recorded lines are not built.
+
+### Phase 4: action layer and connectors
+`src/actions.py` (tiers off by default for money, caller-ID or PIN or code verification per action, confirm tokens with a 120 s life, idempotency, per-connector circuit breaker, names-only audit, undo, daily limits per caller, minimal data to the model, business-rule refusals as `Declined`), `connectors/` (interfaces, fakes, Google Calendar, webhook with signing and retries, Twilio, SMTP, Stripe), `src/security.py` (SSRF guard, HMAC signing, PII masking, rate limiter, spam filter, Fernet token vault with rotation, audit of access). Tests: `test_security_actions.py`.
+Unverified: every real adapter; OAuth consent flow (tokens are stored and refreshed by code that has only seen fakes).
+
+### Phase 5: booking
+`src/booking.py`: availability from hours, holidays, closures, buffers, notice, window, resource hours and capacity; book, series (all or nothing), reschedule, cancel, waitlist with SMS backfill, class registration; a caller sees only their own bookings. Tests: `test_phases_4_6.py`, scenarios S-401 to S-415.
+Unverified: time zones and daylight-saving edges against a real calendar.
+
+### Phase 6: self-service and industry packs
+`src/selfservice.py` (lookups with field filtering, branching scripts), `src/stepup.py` (PIN, date of birth, texted code; three tries), `src/extras.py` (payment link only for an amount set by a lookup or an approved offer, links, summaries by text and email, account changes, consent log, closing recap built in code), `profiles/packs/` (ten fictional industry packs), `scripts/new_client.py`. Money actions stay off by default. Taking a card number by phone is deliberately not built: a caller who starts reading one is stopped and offered a link. Tests: `test_packs.py`, `test_phases_4_6.py`.
+
+### Phase 7: outbound
+`src/outbound.py` (campaigns, windows capped at 08:00 to 21:00 callee-local, retries, concurrency, per-minute rate, breaker pause, do-not-call list kept as hashes, voicemail and screener classification, reminder, no-show and new-lead generators), `src/outbound_call.py` (re-checks the do-not-call list and window when the call is answered), `src/ivr.py`, `scripts/outbound.py` (dry run by default). Tests: `test_outbound.py`.
+Unverified: dialling through LiveKit, answer detection with real audio, keypad presses into a real IVR. Legal review comes first: see [COMPLIANCE](../05-operations/COMPLIANCE.md).
+
+### Phase 8: quality and observability
+`src/observability.py` (outcome codes separate from end reasons, quality tags, per-call record, aggregates with definitions, alerts, provider comparison, review sampling, cost estimates from unverified prices, rollout decision), `src/promptlint.py`, `src/tracing.py`, `scripts/` (`report.py`, `lint_prompt.py`, `latency_benchmark.py`, `loadtest.py`, `acceptance_pack.py`, `capacity.py`), `evals/redteam/`, `evals/languages/`. 
+Unverified: measured latency on real calls; the load test measures this repo's code with fakes, not the model, LiveKit or carrier.
+
+### Phase 9: compliance and security
+`src/retention.py` (purge per store, export and erase one caller, keeps do-not-call and consent proof), `src/security.py`, documents: [COMPLIANCE](../05-operations/COMPLIANCE.md), [EU_HOSTING](../05-operations/EU_HOSTING.md), [SECURITY_PACK](../05-operations/SECURITY_PACK.md). Not done: an independent pen test, MFA and key expiry, encryption at rest, a secrets manager, legal review, native-speaker review.
+
+### Phase 10 and the UI track U0 to U5: product layer
+`src/portal_core.py`, `backend/portal_api.py`, `src/sso.py`, `portal/` (see [PORTAL](../04-design/PORTAL.md)): sign-in with API keys or OpenID Connect, five roles, server-side tenant isolation, audited agency view-as, draft and publish with diff, versions and rollback, prompt preview, call log with filters, detail, flags that become eval skeletons, CSV export, missed and failed calls, message inbox with reply, bookings and waitlist, overview, value, quality and weekly report with definitions, integrations and number status, onboarding checklist, retention, caller export and erase, audit viewer, usage and computed invoices, agency console, template cloning, branding by domain. Tests: `test_portal.py`, `test_portal_ui.py`, `test_sso_ingest.py`. The page was exercised in a simulated DOM (every page rendered in demo mode, English and Spanish), not in a real browser.
+Not built: listen-in and takeover, recording and transcript playback, audio preview, scheduled delivery of alerts and weekly reports (functions exist, nothing runs them on a timer), payment collection, key expiry and MFA.
+
+### Phase 11: scale and reliability
+`scripts/healthcheck.py`, `scripts/capacity.py`, runbooks and plans in [RELIABILITY](../05-operations/RELIABILITY.md). Carrier failover, a second region and backups are plans, not built or drilled.
+
+### Decisions worth knowing
+- Staged rollout (`shadow`) is only allowed when `verification.required` is false, so the verification rule cannot be bypassed by sending a share of calls to a person.
+- The caller's number is held in memory for the call; only a salted hash is stored. Set `CALLER_KEY_SALT` once per deployment.
+- A customer can edit wording and rules in the portal but not numbers, connectors, the money tier or the tenant.
+- Voice only: chat and WhatsApp (16.5, 17.23) are out of scope by decision.
 
 ## Next
-The rest of Phase 2 (list above), then the rest of Phase 3. See `notes/03-plan/BUILD_PLAN.md`.
+Live checks, in this order: one real inbound call on one provider; the rest of Phase 2 (warm transfer, hold music, fallback swap) with a second phone; a real calendar and SMS sandbox for a first client; then outbound only after legal review. Then the gaps listed in each section above. See `notes/03-plan/BUILD_PLAN.md` and [E2E_TEST_PLAN](../06-testing/E2E_TEST_PLAN.md).
 
 ## Related
 [BUILD_PLAN](BUILD_PLAN.md) (phases and exit gates) · [FEATURES](../02-product/FEATURES.md) (the catalog) · [ARCHITECTURE](../04-design/ARCHITECTURE.md) · [PROFILES](../04-design/PROFILES.md) · [RUNBOOK](../05-operations/RUNBOOK.md) · [E2E_TEST_PLAN](../06-testing/E2E_TEST_PLAN.md) · [CONVERSATION_SCENARIOS](../06-testing/CONVERSATION_SCENARIOS.md) · [REUSE_MAP](../07-research/REUSE_MAP.md) · [decisions](../04-design/decisions/0001-profiles-are-yaml-data.md) · [PLAN_INDEX](PLAN_INDEX.md)

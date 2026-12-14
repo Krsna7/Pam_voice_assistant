@@ -11,6 +11,7 @@ import re
 from datetime import datetime
 
 import business_profile as bp
+import prompt_ext
 from business_profile import BusinessProfile, OpenStatus
 
 # The telecom wording, kept as module constants for callers and tests that import them.
@@ -200,7 +201,7 @@ def _keypad_block(profile: BusinessProfile) -> str:
 
 def build_instructions(
     verified: bool, profile: BusinessProfile | None = None, status: OpenStatus | None = None,
-    now: datetime | None = None,
+    now: datetime | None = None, vip: bool = False, memory: str = "",
 ) -> str:
     profile = profile or default_profile()
     status = status or profile.status(now)
@@ -228,6 +229,12 @@ def build_instructions(
     else:
         sections.append("You have already said the opening line. Do not say it again.")
 
+    if vip:
+        sections.append(
+            "Priority caller: the system recognised this caller from their caller ID as a priority customer."
+            + (f" {profile.vip.line}" if profile.vip.line else "")
+            + " Be especially attentive. If they ask for a person, the system connects them straight away; do not make them repeat themselves."
+        )
     status_text = _status_block(profile, status, now)
     if status_text:
         sections.append(status_text)
@@ -249,6 +256,12 @@ def build_instructions(
         tools.append("- business_hours(location): the real hours and whether the business is open now")
     if profile.services:
         tools.append("- service_info(service): duration, price and preparation for a service")
+    if profile.limits.model_may_end_call:
+        tools.append(
+            "- end_call(): ends the call. Use it only after the caller has clearly said they are done, in any language "
+            '("that\'s all", "gracias, adiós"), and say a short goodbye first. Never use it during a transfer, a hold, or '
+            'when the caller may be in danger. If it returns "not_now", carry on with the call.'
+        )
     if profile.faqs:
         tools.append(
             "- answer_question(question): the business's own written answer to a question about its policies, insurance, "
@@ -292,6 +305,7 @@ def build_instructions(
     sections.append("\n".join(transfer))
 
     sections.append(STYLE_RULES)
+    sections.extend(prompt_ext.sections(profile, memory))
     sections.append(CONTRACT_RULES.format(name=profile.name))
     sections.append(_objection_rules(profile))
     if profile.glossary:
@@ -309,6 +323,20 @@ SILENCE_REPROMPT_INSTRUCTIONS = (
     "The caller has gone quiet. In one short sentence, check that they are still there, "
     "then repeat your last question. Do not call any tool."
 )
+SILENCE_CHOICE_INSTRUCTIONS = (
+    "The caller has been quiet for a while. Do not repeat your last question. In one short sentence say that if now is not a good time "
+    "{offer}, and ask which they would prefer. Do not call any tool."
+)
+
+
+def silence_instructions(nth: int, can_take_message: bool) -> str:
+    """Graduated silence (feature 17.11): first a check that they are there, then a choice, then the closing line."""
+    if nth <= 1:
+        return SILENCE_REPROMPT_INSTRUCTIONS
+    offer = "you can take a message, or they can call back any time" if can_take_message else "they can call back any time"
+    return SILENCE_CHOICE_INSTRUCTIONS.format(offer=offer)
+
+
 SILENCE_GOODBYE_LINE = "I'm not able to hear you, so I'll end this call now. Please call us back any time. Goodbye."
 RECOVERY_FILLER_LINE = "One moment."
 TOOL_FILLER_LINE = "Let me check that."  # said once if a lookup runs longer than limits.filler_delay_s

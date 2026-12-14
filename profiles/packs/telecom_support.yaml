@@ -1,0 +1,177 @@
+# Industry pack: telecom support. FICTIONAL business and data; copy with scripts/new_client.py, then set the numbers and connectors.
+id: pack_telecom
+tenant_id: pack_telecom
+name: Example Broadband
+industry: telecom
+numbers: []
+languages:
+- en
+- es
+voice:
+  persona: a clear, patient support assistant
+  assistant_name: Taylor
+disclosure:
+  ai_line: This is Taylor, the automated assistant for Example Broadband.
+  recording_line: This call may be recorded to help us serve you better.
+  recording_objection: continue_unrecorded
+  ai_objection: handoff
+greeting:
+  verified: How can I help you today?
+  unverified: How can I help you today?
+  after_hours: Example Broadband is closed right now and opens {next_open}. I can take a message or help with a few things.
+  holiday: Example Broadband is closed today for {holiday} and opens {next_open}.
+  closure: '{banner} We open {next_open}.'
+verification:
+  required: false
+hours:
+  timezone: America/New_York
+  always_open: true
+  weekly: {}
+after_hours:
+  mode: message
+transfer_targets:
+  support:
+    label: technical support
+    number_env: PACK_TELECOM_SUPPORT
+  billing:
+    label: billing
+    number_env: PACK_TELECOM_BILLING
+  retention:
+    label: the account team
+    number_env: PACK_TELECOM_RETENTION
+fallback_route: support
+messages:
+  enabled: true
+escalation:
+  route: support
+limits:
+  model_may_end_call: true
+safety:
+  region: US
+flow: []
+keypad:
+  menu:
+    '1': support
+    '2': billing
+connectors:
+  tickets:
+    kind: fake
+  contacts:
+    kind: fake
+  lookup:
+    kind: fake
+  sms:
+    kind: fake
+  payments:
+    kind: fake
+memory:
+  enabled: true
+  retention_days: 90
+actions:
+  step_up: dob
+  tiers:
+    read: true
+    write: true
+    money: true
+extra_rules:
+- Never give medical, legal or financial advice.
+- Do not ask for or repeat card numbers or health details.
+retention_route: retention
+lookups:
+- id: outage
+  name: service status
+  ask: your service address or account number
+  say:
+  - status
+  - eta
+  - area
+  verified_only: false
+- id: bill
+  name: your bill
+  ask: your account number
+  say:
+  - balance
+  - due_date
+  - last_payment
+  sensitive: true
+- id: ticket
+  name: your support ticket
+  ask: the ticket number
+  say:
+  - status
+  - updated
+  verified_only: false
+scripts:
+- id: no_internet
+  name: No internet
+  triggers:
+  - no internet
+  - wifi down
+  - can't connect
+  start: lights
+  steps:
+  - id: lights
+    say: Look at your router. Is the power light on and steady?
+    options:
+      'yes': restart
+      'no': power
+  - id: power
+    say: Check the power cable is plugged in at both ends. Does the light come on?
+    options:
+      'yes': restart
+      'no': dead
+  - id: restart
+    say: Unplug the router for ten seconds, plug it back in, and wait two minutes. Is the internet working now?
+    options:
+      'yes': fixed
+      'no': dead
+  - id: fixed
+    say: Good, you're back online. Call us again if it drops.
+    end: resolved
+  - id: dead
+    say: Let me connect you with a technician.
+    end: escalate
+    route: support
+account_changes:
+- email
+- phone
+- plan
+- cancel
+faqs:
+- id: plans
+  question: What plans do you offer?
+  answer: We offer three home plans. The agent can go over speeds and prices with you.
+  keywords:
+  - plan
+  - speed
+  - package
+  - upgrade
+consent:
+  topics:
+    tech_support: There's an optional tech support plan for ten dollars a month. Would you like to hear what it includes?
+guardrails:
+  offers:
+  - id: tech_support
+    text: Premium tech support plan
+    price: $10
+    conditions: Monthly. Cancel any time.
+    needs_consent: true
+intakes:
+- id: ticket
+  name: Support ticket
+  fields:
+  - id: name
+    ask: May I have your name?
+    kind: name
+    spell: true
+  - id: phone
+    ask: What's the best number to reach you?
+    kind: phone
+  - id: issue
+    ask: What's the problem?
+    kind: text
+  - id: since
+    ask: Since when?
+    kind: date
+    required: false
+  ticket: true

@@ -201,6 +201,7 @@ class Target(_Model):
     spoken: str = ""  # how the assistant names this team to the caller; default is the label
     hours: Hours | None = None  # None = always reachable
     location: str = ""
+    overflow: str = ""  # another transfer target to use when this one is closed or the transfer is refused (feature 17.3)
 
     def resolved_number(self) -> str:
         for name in filter(None, (n.strip() for n in self.number_env.split(","))):
@@ -267,24 +268,64 @@ class Faq(_Model):
     source: str = ""  # where the business keeps this (a page, a policy), for the record
 
 
+# Emergency and crisis numbers by region (feature 18.8). Check these for each market before a launch.
+REGION_NUMBERS = {
+    "US": ("911", "988"), "CA": ("911", "988"), "UK": ("999", "116 123"), "IE": ("112", "116 123"), "AU": ("000", "13 11 14"),
+    "NZ": ("111", "1737"), "EU": ("112", ""), "AE": ("999", ""), "SA": ("997", ""), "QA": ("999", ""), "IN": ("112", ""),
+}
+
+
 class Safety(_Model):
     """Danger to life or safety, decided in code from what the caller says (feature 20.17).
 
-    The line is spoken at once and is never improvised. Numbers are for the business's country (defaults: US)."""
+    The line is spoken at once and is never improvised. Numbers follow `region` (default US); set them to override."""
 
     enabled: bool = True
-    emergency_number: str = "911"
-    crisis_line: str = "988"  # suicide and crisis line; set "" where there is none
+    region: str = "US"  # a key of REGION_NUMBERS
+    emergency_number: str = ""  # overrides the region's
+    crisis_line: str = "-"  # "-" = the region's; "" = none; or a number
     line: str = ""  # replaces the built-in line
     route: str = ""  # optionally also connect the caller to a person (a transfer target)
+
+    @field_validator("region")
+    @classmethod
+    def _region(cls, v: str) -> str:
+        if v.upper() not in REGION_NUMBERS:
+            raise ValueError(f"unknown region {v!r}; use one of {sorted(REGION_NUMBERS)}")
+        return v.upper()
+
+    def numbers(self) -> tuple[str, str]:
+        emergency, crisis = REGION_NUMBERS[self.region]
+        return (self.emergency_number or emergency, crisis if self.crisis_line == "-" else self.crisis_line)
 
     def spoken_line(self) -> str:
         if self.line:
             return self.line
-        text = f"If someone is in danger or this is a medical emergency, please hang up and call {self.emergency_number} right now."
-        if self.crisis_line:
-            text += f" If you are thinking about hurting yourself, you can call or text {self.crisis_line} at any hour."
+        emergency, crisis = self.numbers()
+        text = f"If someone is in danger or this is a medical emergency, please hang up and call {emergency} right now."
+        if crisis:
+            text += f" If you are thinking about hurting yourself, you can call or text {crisis} at any hour."
         return text
+
+
+class Vip(_Model):
+    """Priority callers, recognised from their caller ID (feature 18.31). Real numbers go in the environment."""
+
+    numbers: list[str] = Field(default_factory=list)  # fictional or test numbers only; real ones go in numbers_env
+    numbers_env: str = ""  # env var holding comma-separated numbers
+    route: str = ""  # a transfer target used instead of the usual one when this caller asks for a person
+    line: str = ""  # what the assistant knows about how to treat them ("greet by name, offer the owner")
+
+    def all_numbers(self) -> list[str]:
+        env = os.getenv(self.numbers_env, "") if self.numbers_env else ""
+        return [n.strip() for n in [*self.numbers, *env.split(",")] if n.strip()]
+
+
+class Handoff(_Model):
+    """What a person receiving a transferred call gets (features 14.2, 14.3)."""
+
+    include_transcript: bool = False  # the last turns, with long digit runs and emails masked; off until retention rules exist
+    transcript_turns: int = Field(default=12, ge=1, le=60)
 
 
 class GlossaryEntry(_Model):
@@ -383,6 +424,7 @@ class Escalation(_Model):
 
 class Limits(_Model):
     max_call_seconds: float = 600
+    model_may_end_call: bool = False  # the assistant may end the call itself (end_call tool), behind code guards; off until checked on live calls
     silence_timeout_s: float = 10
     silence_reprompts: int = 1
     hold_seconds: float = 60  # how long "hold on" pauses the silence timers
@@ -400,6 +442,261 @@ class Turns(_Model):
     gemini_end_sensitivity: Literal["", "low", "high"] = ""  # Gemini Live: how readily a pause ends a turn
     gemini_silence_ms: int = Field(default=0, ge=0, le=5000)  # Gemini Live: pause that ends a turn; 0 = default
     nova_turn_detection: Literal["", "low", "medium", "high"] = ""  # Nova Sonic; empty uses NOVA_TURN_DETECTION
+
+
+# ---------- Phases 3 to 7: what a business configures for conversation, actions, booking and outbound ----------
+class Accessibility(_Model):
+    """Slower speech, simpler words and more patience (feature 12.13). Also switched on in code if the caller asks."""
+
+    enabled: bool = False
+    silence_extra_s: float = Field(default=8.0, ge=0)  # added to the silence timeout
+    extra_reprompts: int = Field(default=1, ge=0)
+
+
+class Topic(_Model):
+    """A sensitive subject with a scripted disclaimer (feature 18.30): medical, legal or financial advice, and similar."""
+
+    id: str
+    patterns: list[str]  # lower-case phrases; any one in the caller's words triggers it
+    disclaimer: str  # said exactly, once per call
+    route: str = ""  # optionally offer a person (a transfer target)
+
+
+class Offer(_Model):
+    """An offer or price the assistant may mention. The single source of truth for prices (feature 15.4)."""
+
+    id: str
+    text: str
+    price: str = ""
+    valid_from: date | None = None
+    valid_to: date | None = None
+    conditions: str = ""
+    needs_consent: bool = False  # the assistant must ask before describing it (feature 18.45)
+
+
+class Guardrails(_Model):
+    blocked_terms: list[str] = Field(default_factory=list)
+    competitors: list[str] = Field(default_factory=list)
+    forbid_promises: bool = True
+    forbid_advice: bool = True
+    injection_defence: bool = True
+    topics: list[Topic] = Field(default_factory=list)
+    offers: list[Offer] = Field(default_factory=list)
+    correction: str = "Let me correct that."
+
+
+class Actions(_Model):
+    tiers: dict[str, bool] = Field(default_factory=lambda: {"read": True, "write": True, "money": False})
+    daily_limits: dict[str, int] = Field(default_factory=dict)  # action name -> per caller per day
+    step_up: Literal["none", "dob", "pin", "code"] = "none"  # extra check before a sensitive action (feature 3.7, 18.16)
+    pin_env: str = ""  # env var with the shared PIN, for step_up "pin" (a per-customer PIN comes from the lookup)
+    proxy: Literal["refuse", "limited", "subject_verified"] = "limited"  # caller acting for someone else (18.18)
+
+    @field_validator("tiers")
+    @classmethod
+    def _tiers(cls, v):
+        bad = set(v) - {"read", "write", "money"}
+        if bad:
+            raise ValueError(f"unknown tier {sorted(bad)}")
+        return {"read": True, "write": True, "money": False, **v}
+
+
+class IntakeField(_Model):
+    id: str
+    ask: str
+    kind: Literal["text", "name", "phone", "email", "date", "time", "number", "choice", "yesno", "address"] = "text"
+    required: bool = True
+    choices: list[str] = Field(default_factory=list)
+    when: dict[str, str] = Field(default_factory=dict)  # {"field": "id", "equals": "value"}: ask only then
+    spell: bool = False  # read back letter by letter (names, emails)
+    past: bool = False  # a date that has already happened (a claim, an incident): yesterday, last Tuesday
+    sensitive: bool = False  # not repeated in the summary or the transcript
+
+
+class Rule2(_Model):
+    """A rule over intake answers: urgency, or points for a lead score."""
+
+    field: str
+    equals: str = ""
+    contains: str = ""
+    gte: float | None = None
+    level: Literal["", "emergency", "urgent"] = ""
+    points: int = 0
+    route: str = ""
+    line: str = ""
+
+
+class Intake(_Model):
+    """A structured form the assistant fills in by voice (features 18.9, 4.6, 12.3): a quote, a claim, a repair, a lead."""
+
+    id: str
+    name: str
+    triggers: list[str] = Field(default_factory=list)  # phrases that suggest this form (hints for the prompt)
+    fields: list[IntakeField]
+    rules: list[Rule2] = Field(default_factory=list)
+    hot_score: int = 0  # at or above this score the lead is hot (0 = no scoring)
+    hot_route: str = ""
+    complete_line: str = "I have all of that. Someone will follow up."
+    ticket: bool = False  # also create a ticket through the ticket connector
+    notify: bool = True
+
+    @model_validator(mode="after")
+    def _ok(self):
+        ids = [f.id for f in self.fields]
+        if len(ids) != len(set(ids)) or not ids:
+            raise ValueError(f"intake {self.id}: fields must be unique and not empty")
+        for f in self.fields:
+            if f.when and (set(f.when) - {"field", "equals"} or f.when.get("field") not in ids):
+                raise ValueError(f"intake {self.id}: field {f.id} has a bad 'when'")
+            if f.kind == "choice" and not f.choices:
+                raise ValueError(f"intake {self.id}: choice field {f.id} needs choices")
+        for r in self.rules:
+            if r.field not in ids:
+                raise ValueError(f"intake {self.id}: rule on unknown field {r.field!r}")
+        return self
+
+
+class Resource(_Model):
+    """Something that is booked: a provider, technician, room or table (feature 18.1)."""
+
+    id: str
+    name: str
+    aliases: list[str] = Field(default_factory=list)
+    services: list[str] = Field(default_factory=list)  # empty = all services
+    calendar: str = ""  # the connector's resource key; default is the id
+    capacity: int = Field(default=0, ge=0)  # seats, for a table or room; 0 = not applicable (feature 18.24)
+    weekly: dict[str, list[str]] = Field(default_factory=dict)  # empty = the business's hours
+
+
+class ClassEvent(_Model):
+    """A class, tour or event with seats (feature 18.34)."""
+
+    id: str
+    name: str
+    start: datetime
+    capacity: int = Field(ge=1)
+    price: str = ""
+    prep: str = ""
+
+
+class Booking(_Model):
+    enabled: bool = False
+    resources: list[Resource] = Field(default_factory=list)
+    slot_step_min: int = Field(default=15, ge=5)
+    buffer_min: int = Field(default=0, ge=0)
+    min_notice_min: int = Field(default=60, ge=0)
+    max_days_ahead: int = Field(default=60, ge=1)
+    default_duration_min: int = Field(default=30, ge=5)
+    waitlist: bool = False
+    classes: list[ClassEvent] = Field(default_factory=list)
+    max_series: int = Field(default=12, ge=1)  # most visits in one recurring series (feature 18.6)
+    confirm_sms: bool = False  # send a text confirmation after booking, if the SMS connector exists
+
+
+class Lookup(_Model):
+    """A read-only status lookup the caller may ask for (11.1, 11.3, 11.7, 18.13): order, bill, outage, ticket."""
+
+    id: str  # order | bill | outage | ticket | ...
+    name: str
+    ask: str  # what to ask the caller for ("your order number")
+    say: list[str] = Field(default_factory=list)  # the record fields the assistant may read (empty = all)
+    verified_only: bool = True
+    sensitive: bool = False  # ask "is it OK to talk about this now?" before reading (feature 20.21)
+
+
+class Step(_Model):
+    id: str
+    say: str  # what to tell or ask the caller, one action at a time
+    options: dict[str, str] = Field(default_factory=dict)  # keyword in the caller's answer -> next step id
+    next: str = ""  # the default next step
+    end: Literal["", "resolved", "escalate"] = ""
+    route: str = ""  # for escalate
+
+
+class Script(_Model):
+    """A branching troubleshooting script (features 11.2, 18.43). Steps are read in code; the model only speaks them."""
+
+    id: str
+    name: str
+    triggers: list[str] = Field(default_factory=list)
+    start: str
+    steps: list[Step]
+
+    @model_validator(mode="after")
+    def _ok(self):
+        ids = {s.id for s in self.steps}
+        if self.start not in ids or len(ids) != len(self.steps):
+            raise ValueError(f"script {self.id}: bad start or duplicate step ids")
+        for s in self.steps:
+            for ref in [s.next, *s.options.values()]:
+                if ref and ref not in ids:
+                    raise ValueError(f"script {self.id}: step {s.id} points to unknown step {ref!r}")
+            if not (s.end or s.next or s.options):
+                raise ValueError(f"script {self.id}: step {s.id} leads nowhere")
+        return self
+
+
+class Memory(_Model):
+    """What is remembered about a caller between calls (features 12.8, 18.29, 18.4). Off by default."""
+
+    enabled: bool = False
+    retention_days: int = Field(default=90, ge=1)
+    greet_by_name: bool = False
+
+
+class Spam(_Model):
+    numbers: list[str] = Field(default_factory=list)
+    numbers_env: str = ""
+    prefixes: list[str] = Field(default_factory=list)
+    max_calls_per_hour: int = Field(default=0, ge=0)
+    hang_up_on_robocall: bool = True
+
+
+class Consent(_Model):
+    """Things the caller is asked to agree to, and logged with a time (feature 18.17)."""
+
+    topics: dict[str, str] = Field(default_factory=dict)  # id -> the line that asks (treatment, marketing, recording)
+
+
+class Retention(_Model):
+    """How long stored records live, in days (feature 6.3). 0 means not stored at all."""
+
+    calls_days: int = Field(default=365, ge=0)
+    messages_days: int = Field(default=90, ge=0)
+    handoffs_days: int = Field(default=90, ge=0)
+    intakes_days: int = Field(default=365, ge=0)
+    transcripts_days: int = Field(default=0, ge=0)
+
+
+class Shadow(_Model):
+    """Staged rollout (feature 17.15): the share of calls the assistant answers; the rest go to a person."""
+
+    percent: int = Field(default=100, ge=0, le=100)
+    hours: Hours | None = None  # only answer within these hours (None = always)
+    route: str = ""  # where the other calls go (a transfer target)
+    log_only: bool = False  # shadow mode: the assistant listens and logs but a person handles the call
+
+
+class Survey(_Model):
+    enabled: bool = False
+    intro: str = "Thanks for calling. May I ask two quick questions about the call?"
+    questions: list[dict[str, str]] = Field(default_factory=lambda: [
+        {"id": "score", "ask": "On a scale of one to five, how helpful was the call?", "kind": "score"},
+        {"id": "comment", "ask": "Anything we could do better?", "kind": "text"}])
+
+
+class Outbound(_Model):
+    enabled: bool = False
+    window: Hours | None = None  # calls only inside these hours, in the callee's timezone when known
+    max_attempts: int = Field(default=3, ge=1)
+    retry_minutes: int = Field(default=120, ge=1)
+    concurrency: int = Field(default=2, ge=1)
+    per_minute: int = Field(default=10, ge=1)
+    voicemail: str = ""  # the message left on a machine (feature 5.3); empty = hang up
+    caller_id_env: str = ""
+    opt_out_line: str = "You won't hear from us again about this."
+    dnc_file: str = ""  # a file of numbers never to call; default data/outbound/dnc.txt
+    ivr: bool = False  # the assistant may press keys to get through a phone menu (features 2.8, 2.9)
 
 
 class BusinessProfile(_Model):
@@ -425,12 +722,32 @@ class BusinessProfile(_Model):
     entry_unverified: str = ""  # first row when the caller still has to be verified
     glossary: list[GlossaryEntry] = Field(default_factory=list)
     faqs: list[Faq] = Field(default_factory=list)
+    vip: Vip = Field(default_factory=Vip)
+    handoff: Handoff = Field(default_factory=Handoff)
     safety: Safety = Field(default_factory=Safety)
     limits: Limits = Field(default_factory=Limits)
     keypad: Keypad = Field(default_factory=Keypad)
     messages: Messages = Field(default_factory=Messages)
     escalation: Escalation = Field(default_factory=Escalation)
     turns: Turns = Field(default_factory=Turns)
+    accessibility: Accessibility = Field(default_factory=Accessibility)
+    guardrails: Guardrails = Field(default_factory=Guardrails)
+    actions: Actions = Field(default_factory=Actions)
+    connectors: dict[str, dict] = Field(default_factory=dict)  # kind -> {kind: fake|google|webhook|twilio|smtp, ..._env names}
+    intakes: list[Intake] = Field(default_factory=list)
+    booking: Booking = Field(default_factory=Booking)
+    lookups: list[Lookup] = Field(default_factory=list)
+    scripts: list[Script] = Field(default_factory=list)
+    memory: Memory = Field(default_factory=Memory)
+    spam: Spam = Field(default_factory=Spam)
+    consent: Consent = Field(default_factory=Consent)
+    retention: Retention = Field(default_factory=Retention)
+    shadow: Shadow = Field(default_factory=Shadow)
+    survey: Survey = Field(default_factory=Survey)
+    outbound: Outbound = Field(default_factory=Outbound)
+    links: dict[str, str] = Field(default_factory=dict)  # id -> https address the assistant may text after the call (feature 18.47)
+    account_changes: list[str] = Field(default_factory=list)  # kinds of change a verified caller may ask for (11.13, 18.35)
+    retention_route: str = ""  # a transfer target for cancellations: a person makes the save offer (11.12)
     extra_rules: list[str] = Field(default_factory=list)  # business-specific prompt lines
 
     @model_validator(mode="after")
@@ -450,10 +767,59 @@ class BusinessProfile(_Model):
         ids = [f.id for f in self.faqs]
         if len(ids) != len(set(ids)):
             raise ValueError("faqs: duplicate id")
+        for name, target in self.transfer_targets.items():
+            if target.overflow and (target.overflow not in routes or target.overflow == name):
+                raise ValueError(f"transfer target {name!r}: overflow {target.overflow!r} must be another transfer target")
+        if self.vip.route and self.vip.route not in routes:
+            raise ValueError("vip.route must be a transfer target")
         if self.safety.route and self.safety.route not in routes:
             raise ValueError("safety.route must be a transfer target")
         if self.escalation.route and self.escalation.route not in routes:
             raise ValueError("escalation.route must be a transfer target")
+        for kind, spec in self.connectors.items():
+            if kind not in ("calendar", "tickets", "contacts", "lookup", "sms", "email", "payments"):
+                raise ValueError(f"connectors: unknown kind {kind!r}")
+            if "kind" in spec and spec["kind"] not in ("fake", "google", "webhook", "twilio", "smtp", "stripe"):
+                raise ValueError(f"connectors.{kind}: unknown kind {spec['kind']!r}")
+            if any(("token" in k or "secret" in k or "password" in k) and not k.endswith(("_env", "_name")) for k in spec):
+                raise ValueError(f"connectors.{kind}: put secrets in the environment and name them with *_env")
+        for kind_id, group in (("intake", self.intakes), ("lookup", self.lookups), ("script", self.scripts)):
+            names = [g.id for g in group]
+            if len(names) != len(set(names)):
+                raise ValueError(f"duplicate {kind_id} id")
+        for it in self.intakes:
+            for r in it.rules:
+                if r.route and r.route not in routes:
+                    raise ValueError(f"intake {it.id}: unknown transfer target {r.route!r}")
+            if it.hot_route and it.hot_route not in routes:
+                raise ValueError(f"intake {it.id}: unknown hot_route {it.hot_route!r}")
+        for sc in self.scripts:
+            for st in sc.steps:
+                if st.route and st.route not in routes:
+                    raise ValueError(f"script {sc.id}: unknown transfer target {st.route!r}")
+        for t in self.guardrails.topics:
+            if t.route and t.route not in routes:
+                raise ValueError(f"guardrails topic {t.id}: unknown transfer target {t.route!r}")
+        if self.retention_route and self.retention_route not in routes:
+            raise ValueError("retention_route must be a transfer target")
+        for lid, url in self.links.items():
+            if not url.startswith("https://"):
+                raise ValueError(f"links.{lid}: only https addresses")
+        if (self.shadow.percent < 100 or self.shadow.log_only or self.shadow.hours is not None) and self.verification.required:
+            raise ValueError("staged rollout hands calls to a person before the assistant speaks, so it needs verification.required: false "
+                             "(the verification rule for transfers is not bypassed)")
+        if self.shadow.route and self.shadow.route not in routes:
+            raise ValueError("shadow.route must be a transfer target")
+        svc_ids = {sv.id for sv in self.services}
+        for r in self.booking.resources:
+            for sid in r.services:
+                if sid not in svc_ids:
+                    raise ValueError(f"booking resource {r.id}: unknown service {sid!r}")
+            for day, ranges in r.weekly.items():
+                if day not in DAYS:
+                    raise ValueError(f"booking resource {r.id}: unknown day {day!r}")
+                for rg in ranges:
+                    _parse_range(rg)
         for row in self.flow:
             for rule in row.rules:
                 if rule.transfer and rule.transfer not in routes:
@@ -478,6 +844,15 @@ class BusinessProfile(_Model):
     # ----- code-side answers, so the model never decides these -----
     def status(self, now: datetime | None = None) -> OpenStatus:
         return open_status(self.hours, now)
+
+    def effective_route(self, route: str, now: datetime | None = None) -> str:
+        """The target to dial: this one if it is open, else its overflow if that is open, else "" (feature 17.3)."""
+        if self.target_open(route, now):
+            return route
+        target = self.transfer_targets.get(route)
+        if target is not None and target.overflow and self.target_open(target.overflow, now):
+            return target.overflow
+        return ""
 
     def target_open(self, route: str, now: datetime | None = None) -> bool:
         target = self.transfer_targets.get(route)

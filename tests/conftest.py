@@ -4,11 +4,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT))  # the connectors/ package
 os.chdir(ROOT)
 import tempfile
 _STORE = tempfile.mkdtemp(prefix="voice-agent-test-")  # messages and handoff records never touch data/
 os.environ["MESSAGES_DIR"] = _STORE + "/messages"
 os.environ["HANDOFFS_DIR"] = _STORE + "/handoffs"
+for _n in ("AUDIT_DIR", "CALLERS_DIR", "LIMITS_FILE", "CALLS_DIR", "INTAKES_DIR", "BOOKINGS_DIR", "OUTBOUND_DIR"):
+    os.environ[_n] = _STORE + "/" + _n.lower()  # nothing a test writes lands in data/
 # dummy credentials: nothing here ever reaches a real service
 os.environ.update(
     OPENAI_API_KEY="test", GOOGLE_API_KEY="test", AWS_ACCESS_KEY_ID="test",

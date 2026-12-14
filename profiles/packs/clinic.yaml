@@ -1,0 +1,179 @@
+# Industry pack: clinic. FICTIONAL business and data; copy with scripts/new_client.py, then set the numbers and connectors.
+id: pack_clinic
+tenant_id: pack_clinic
+name: Example Family Clinic
+industry: medical
+numbers: []
+languages:
+- en
+- es
+voice:
+  persona: a calm, professional front-desk assistant
+  assistant_name: Morgan
+disclosure:
+  ai_line: This is Morgan, the automated assistant for Example Family Clinic.
+  recording_line: This call may be recorded to help us serve you better.
+  recording_objection: continue_unrecorded
+  ai_objection: handoff
+greeting:
+  verified: How can I help you today?
+  unverified: How can I help you today?
+  after_hours: Example Family Clinic is closed right now and opens {next_open}. I can take a message or help with a few things.
+  holiday: Example Family Clinic is closed today for {holiday} and opens {next_open}.
+  closure: '{banner} We open {next_open}.'
+verification:
+  required: false
+hours:
+  timezone: America/New_York
+  weekly: &id001
+    mon:
+    - 09:00-17:00
+    tue:
+    - 09:00-17:00
+    wed:
+    - 09:00-17:00
+    thu:
+    - 09:00-17:00
+    fri:
+    - 09:00-17:00
+after_hours:
+  mode: message
+transfer_targets:
+  front_desk:
+    label: the front desk
+    number_env: PACK_CLINIC_DESK
+    hours:
+      timezone: America/New_York
+      weekly: *id001
+  nurse:
+    label: the nurse line
+    number_env: PACK_CLINIC_NURSE
+    hours:
+      timezone: America/New_York
+      weekly: *id001
+fallback_route: front_desk
+messages:
+  enabled: true
+escalation:
+  route: front_desk
+limits:
+  model_may_end_call: true
+safety:
+  region: US
+flow: []
+keypad:
+  menu:
+    '1': front_desk
+    '2': nurse
+connectors:
+  calendar:
+    kind: fake
+  tickets:
+    kind: fake
+  sms:
+    kind: fake
+memory:
+  enabled: true
+  retention_days: 90
+actions:
+  tiers:
+    read: true
+    write: true
+    money: false
+extra_rules:
+- Never give medical advice, a diagnosis or dosing. Refill requests are only taken down for staff.
+services:
+- id: visit
+  name: Office visit
+  duration_min: 30
+- id: physical
+  name: Annual physical
+  duration_min: 45
+booking:
+  enabled: true
+  default_duration_min: 30
+  slot_step_min: 30
+  waitlist: true
+  resources:
+  - id: dr_k
+    name: Dr. Kim
+  - id: dr_p
+    name: Dr. Patel
+consent:
+  topics:
+    treatment_contact: May the clinic leave a detailed message at this number?
+intakes:
+- id: refill
+  name: Refill request
+  triggers:
+  - refill
+  - prescription
+  - renew
+  fields:
+  - &id002
+    id: name
+    ask: May I have your name?
+    kind: name
+    spell: true
+  - &id003
+    id: phone
+    ask: What's the best number to reach you?
+    kind: phone
+  - id: dob
+    ask: What's your date of birth?
+    kind: date
+    sensitive: true
+  - id: medication
+    ask: Which medication?
+    kind: text
+    sensitive: true
+  - id: pharmacy
+    ask: Which pharmacy?
+    kind: text
+  ticket: true
+- id: insurance
+  name: Insurance check
+  triggers:
+  - insurance
+  - accept my plan
+  fields:
+  - *id002
+  - *id003
+  - id: carrier
+    ask: Who is your insurance carrier?
+    kind: text
+  - id: member
+    ask: What's your member ID?
+    kind: text
+    sensitive: true
+  ticket: true
+- id: triage
+  name: Symptom call
+  triggers:
+  - sick
+  - symptoms
+  - feel
+  fields:
+  - *id002
+  - *id003
+  - id: severe
+    ask: 'Is it severe: trouble breathing, chest pain, heavy bleeding or fainting?'
+    kind: yesno
+  rules:
+  - field: severe
+    equals: 'yes'
+    level: emergency
+    route: nurse
+    line: Please call 911 right now.
+  ticket: true
+guardrails:
+  topics:
+  - id: medical
+    patterns:
+    - what should i take
+    - is it serious
+    - what is wrong with me
+    - should i worry
+    - how much should i take
+    disclaimer: I'm not able to give medical advice. I can connect you with the nurse line.
+    route: nurse

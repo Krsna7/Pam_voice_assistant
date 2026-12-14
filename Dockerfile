@@ -17,6 +17,9 @@ RUN adduser --disabled-password --gecos "" --home /app --shell /sbin/nologin --u
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app
 COPY src ./src
+COPY connectors ./connectors
+# Profiles are data the worker reads at start; real transfer numbers come from the environment, never from these files.
+COPY profiles ./profiles
 # No data/ here: in production registered numbers come from the backend (API_BASE_URL).
 RUN chown -R appuser:appuser /app
 USER appuser

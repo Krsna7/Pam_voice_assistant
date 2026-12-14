@@ -64,6 +64,8 @@ transfer_targets:
     direct: "212-555-0151"
     announce: "One moment while I connect you with the on-call dentist. If we get disconnected, call 212-555-0151."
 fallback_route: front_desk
+limits:
+  model_may_end_call: true  # the assistant may end the call in any language (checked on live calls first)
 keypad:
   menu: {"1": front_desk}
 messages:

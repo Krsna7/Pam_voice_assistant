@@ -7,6 +7,7 @@ nothing: patterns are short and specific, and English only for now (the other la
 from __future__ import annotations
 
 import re
+import unicodedata
 
 HUMAN_REQUEST = "human_request"
 ANGER = "anger"
@@ -40,8 +41,22 @@ _CRISIS_RE = re.compile(
 )
 
 
+# Spanish and French, short and specific. These are a first pass and need a native speaker's review before a launch
+# in that language (feature 17.27); the regression phrases are in evals/languages/.
+_HUMAN_OTHER_RE = re.compile(
+    r"\b(?:quiero (?:hablar con )?(?:una|un) (?:persona|humano|agente|representante|supervisor|gerente)|(?:hablar|pasame|pasarme|comunicame) con (?:una|un) (?:persona|humano|agente|representante|supervisor|gerente)|"
+    r"una persona real|un humano|un agente por favor|"
+    r"je veux (?:parler a|un) (?:une? )?(?:personne|humain|agent|conseiller|responsable)|(?:parler|passer) (?:a|avec)|passez moi (?:une? )?(?:personne|humain|agent|conseiller|responsable)|(?:parler|passer) (?:a|avec) (?:une? )?(?:personne|humain|agent|conseiller|responsable)|une vraie personne)\b")
+_ANGER_OTHER_RE = re.compile(r"\b(?:ridiculo|inaceptable|pesimo|estoy harto|harta|pierdo mi tiempo|no sirve para nada|c'est inadmissible|scandaleux|j'en ai marre|nul|vous ne m'ecoutez pas|une honte)\b")
+_CRISIS_OTHER_RE = re.compile(
+    r"\b(?:quiero morir|quiero matarme|me quiero matar|suicid\w*|no quiero vivir|hacerme dano|no puedo respirar|dolor en el pecho|ataque al corazon|sobredosis|"
+    r"je veux mourir|je veux me tuer|suicid\w*|je ne veux plus vivre|me faire du mal|je ne peux pas respirer|douleur (?:dans|a) la poitrine|crise cardiaque|overdose)\b")
+
+
 def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z' ]", " ", str(text or "").lower())).strip()
+    """Lower case, accents folded (so "está" matches "esta"), anything else but letters and apostrophes dropped."""
+    folded = "".join(c for c in unicodedata.normalize("NFKD", str(text or "").lower()) if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z' ]", " ", folded)).strip()
 
 
 def classify(text: str, sensitive_terms=()) -> set[str]:
@@ -49,13 +64,13 @@ def classify(text: str, sensitive_terms=()) -> set[str]:
     if not words:
         return set()
     flags = set()
-    if _HUMAN_RE.search(words) or _BARE_RE.match(words):
+    if _HUMAN_RE.search(words) or _BARE_RE.match(words) or _HUMAN_OTHER_RE.search(words):
         flags.add(HUMAN_REQUEST)
-    if _ANGER_RE.search(words):
+    if _ANGER_RE.search(words) or _ANGER_OTHER_RE.search(words):
         flags.add(ANGER)
     if _CONFUSED_RE.search(words):
         flags.add(CONFUSION)
-    if _CRISIS_RE.search(words):
+    if _CRISIS_RE.search(words) or _CRISIS_OTHER_RE.search(words):
         flags.add(CRISIS)
     padded = f" {words} "
     if any(f" {_norm(t)} " in padded for t in sensitive_terms if _norm(t)):

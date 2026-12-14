@@ -1,0 +1,175 @@
+# Industry pack: dental. FICTIONAL business and data; copy with scripts/new_client.py, then set the numbers and connectors.
+id: pack_dental
+tenant_id: pack_dental
+name: Example Dental
+industry: dental
+numbers: []
+languages:
+- en
+- es
+voice:
+  persona: a warm, unhurried front-desk assistant
+  assistant_name: Maya
+disclosure:
+  ai_line: This is Maya, the automated assistant for Example Dental.
+  recording_line: This call may be recorded to help us serve you better.
+  recording_objection: continue_unrecorded
+  ai_objection: handoff
+greeting:
+  verified: How can I help you today?
+  unverified: How can I help you today?
+  after_hours: Example Dental is closed right now and opens {next_open}. I can take a message or help with a few things.
+  holiday: Example Dental is closed today for {holiday} and opens {next_open}.
+  closure: '{banner} We open {next_open}.'
+verification:
+  required: false
+hours:
+  timezone: America/New_York
+  weekly: &id001
+    mon:
+    - 09:00-17:00
+    tue:
+    - 09:00-17:00
+    wed:
+    - 09:00-17:00
+    thu:
+    - 09:00-17:00
+    fri:
+    - 09:00-17:00
+after_hours:
+  mode: route
+  route: oncall
+  line: Only offer the on-call dentist for pain, swelling, bleeding or a broken tooth; otherwise offer to book or take a message.
+transfer_targets:
+  front_desk:
+    label: the front desk
+    number_env: PACK_DENTAL_FRONT_DESK
+    announce: One moment while I connect you with the front desk.
+    hours:
+      timezone: America/New_York
+      weekly: *id001
+  oncall:
+    label: the on-call dentist
+    number_env: PACK_DENTAL_ONCALL
+    announce: One moment while I connect you with the on-call dentist.
+fallback_route: front_desk
+messages:
+  enabled: true
+escalation:
+  route: front_desk
+limits:
+  model_may_end_call: true
+safety:
+  region: US
+flow: []
+keypad:
+  menu:
+    '1': front_desk
+connectors:
+  calendar:
+    kind: fake
+  tickets:
+    kind: fake
+  sms:
+    kind: fake
+memory:
+  enabled: true
+  retention_days: 90
+actions:
+  tiers:
+    read: true
+    write: true
+    money: false
+extra_rules:
+- Never give medical, legal or financial advice.
+- Do not ask for or repeat card numbers or health details.
+services:
+- id: cleaning
+  name: Teeth cleaning
+  aliases:
+  - cleaning
+  duration_min: 60
+  price: $120
+- id: exam
+  name: New patient exam
+  aliases:
+  - checkup
+  - first visit
+  duration_min: 60
+  price: $95
+  prerequisites: Bring photo ID and your insurance card.
+booking:
+  enabled: true
+  slot_step_min: 30
+  waitlist: true
+  confirm_sms: true
+  resources:
+  - id: dr_a
+    name: Dr. Alvarez
+    aliases:
+    - alvarez
+  - id: dr_b
+    name: Dr. Brooks
+    aliases:
+    - brooks
+intakes:
+- id: emergency
+  name: Dental emergency
+  triggers:
+  - pain
+  - swelling
+  - knocked out tooth
+  fields:
+  - id: name
+    ask: May I have your name?
+    kind: name
+    spell: true
+  - id: phone
+    ask: What's the best number to reach you?
+    kind: phone
+  - id: problem
+    ask: What's happening?
+    kind: choice
+    choices:
+    - pain
+    - swelling
+    - bleeding
+    - broken tooth
+    - other
+  rules:
+  - field: problem
+    equals: swelling
+    level: urgent
+    route: oncall
+    line: Swelling needs to be seen quickly; I'll connect you with the on-call dentist.
+  - field: problem
+    equals: bleeding
+    level: urgent
+    route: oncall
+  ticket: true
+faqs:
+- id: insurance
+  question: Do you take my insurance?
+  answer: We work with most major plans. Bring your card and the front desk will confirm your coverage.
+  keywords:
+  - insured
+  - coverage
+  - delta
+  - cigna
+guardrails:
+  topics:
+  - id: medical
+    patterns:
+    - is it safe
+    - should i take
+    - is this normal
+    disclaimer: I can't give medical advice, but the dentist can answer that at your visit.
+    route: front_desk
+consent:
+  topics:
+    reminders: May we text you appointment reminders?
+outbound:
+  enabled: true
+  voicemail: Hello, this is Example Dental with a reminder. Please call us back to confirm.
+survey:
+  enabled: true

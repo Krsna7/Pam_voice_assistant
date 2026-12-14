@@ -61,6 +61,19 @@ Call the number. Worker logs show `[entrypoint] room=call-<provider>... provider
 If the caller's number is hidden (`hide_phone_number` on the dispatch rule, or the carrier sends no caller ID) the agent
 falls back to asking for the number.
 
+## 4. When the assistant is down (feature 17.4)
+No code in this project can answer a call if the worker, LiveKit or the model provider is unreachable, so the forward
+has to be set at the carrier, ahead of time. Do this before any real business uses the number:
+1. In the carrier's console, set a **failover or call-forwarding rule** on the number or trunk that sends the call to a
+   human number (the front desk or an answering service) when the SIP destination does not answer, is unreachable, or
+   returns an error. Both Twilio and Telnyx offer failover on their trunks; the exact setting name and where it lives
+   change, so check the carrier's current documentation. It is not verified here.
+2. Use a number that is **not** the assistant's own number, and keep it in the carrier console, not in this repo.
+3. Test it: stop the worker, call the number, and confirm a person's phone rings. Start the worker again and confirm the
+   assistant answers. Repeat after any change to the trunk.
+4. A call that connects and then the model fails is a different case: the code transfers to the profile's
+   `fallback_route`, and with `FALLBACK_PROVIDER` set LiveKit first tries the second speech model.
+
 ## Notes
 - Several dispatch rules on one trunk need different PINs. Simplest way to A/B models: one number per model
   (`SIP_PHONE_NUMBERS_<PROVIDER>`).

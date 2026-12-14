@@ -67,6 +67,15 @@ def save_message(state, *, name: str, callback_number: str, text: str) -> str | 
     return record["id"] if _append(path, record) else None
 
 
+_LONG_DIGITS = re.compile(r"(?:\d[\s\-.]?){5,}")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+def redact(text: str) -> str:
+    """Mask what must never be stored in a transcript: long digit runs (cards, PINs, phone numbers) and emails."""
+    return _EMAIL.sub("[email]", _LONG_DIGITS.sub("[number]", str(text or "")))
+
+
 def save_handoff(state, *, route: str, reason: str, summary: str, source: str) -> bool:
     """Record what the person receiving the call should know. Best effort: a failure never blocks the transfer."""
     record = {
@@ -82,5 +91,18 @@ def save_handoff(state, *, route: str, reason: str, summary: str, source: str) -
         "phone_attempts": state.attempts,
         "messages_taken": state.messages_taken,
         "escalation": state.escalation_reason,
+        # screen pop (14.2): what was already tried, so the person does not start from zero
+        "vip": state.vip,
+        "overflow_from": state.overflow_from,
+        "faq_hits": state.faq_hits,
+        "faq_misses": state.faq_misses,
+        "safety_events": state.safety_events,
     }
+    profile = getattr(state, "profile", None)
+    fn = getattr(state, "transcript_fn", None)
+    if profile is not None and profile.handoff.include_transcript and callable(fn):  # 14.3
+        try:
+            record["transcript"] = fn(profile.handoff.transcript_turns)
+        except Exception:
+            logger.warning("[handoff] transcript not attached")
     return _append(_tenant_file(_dir("HANDOFFS_DIR", "data/handoffs"), state.tenant_id), record)
