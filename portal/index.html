@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Assistant portal</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top" role="banner">
+  <strong id="brand">Voice Assistant</strong>
+  <span id="who" class="muted"></span>
+  <label class="lang"><span class="sr">Language</span>
+    <select id="lang"><option value="en">English</option><option value="es">Español</option></select></label>
+  <button id="signout" type="button" hidden></button>
+</header>
+<div class="shell">
+  <nav id="nav" aria-label="Main" hidden></nav>
+  <main id="main" tabindex="-1">
+    <form id="login" class="card narrow" hidden>
+      <h1 data-t="signin"></h1>
+      <label for="key"><span data-t="apikey"></span></label>
+      <input id="key" type="password" autocomplete="off" required>
+      <button type="submit" data-t="signin_btn"></button>
+      <p class="muted"><button type="button" id="demo" class="link" data-t="try_demo"></button></p>
+      <p id="loginerr" role="alert" class="err"></p>
+    </form>
+    <div id="view"></div>
+  </main>
+</div>
+<div id="live" class="sr" aria-live="polite"></div>
+<script src="fixtures.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
