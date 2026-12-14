@@ -145,8 +145,22 @@ P=[
 # Status line shown under a phase heading (hand-maintained; PROGRESS.md is the record).
 STATUS={
  "0":"built and verified offline; the all-provider live eval run and a secrets manager remain. See `PROGRESS.md`.",
- "2":"first slice built and verified offline: one router for speech, keypad and escalation, keypad menu and number entry, message taking, handoff records and reasons, the transfer allow-list, escalation rules. Not built: warm transfer, transfer-then-resume, hold music, overflow, VIP and presence-aware routing, voicemail transcription, multi-level menus, second-model fallback, end-call in any language. See `PROGRESS.md`.",
- "3":"first slice built and verified offline: answers from the business's own FAQ (`answer_question`, no answer means a message or a person) and a scripted safety line for danger phrases. Not built: intent and slot filling, repair ladder, guardrails, injection defence, knowledge ingestion. See `PROGRESS.md`.",
+ "2":"first slice built and verified offline: one router for speech, keypad and escalation, keypad menu and number entry, message taking, handoff records and reasons, the transfer allow-list, escalation rules. Also built offline: multi-level menus, second-model fallback, overflow, priority callers, end-call tool, screen pop and transcript in the handoff record. Not built: warm transfer, transfer-then-resume, hand back, hold music, presence-aware routing, voicemail transcription, bystander filtering (all need a live call, a connector or recording). See `PROGRESS.md`.",
+ "3":"built offline, not yet on live calls: FAQ answers and a scripted safety line, slot-by-slot intake with read-back, relative-date resolution, spoken numbers and dates, option presentation, repair ladder, tone hints, caller memory, output guardrails, prompt-injection defence, sensitive-topic disclaimers, Spanish and French phrase sets (first pass, needs a native speaker), knowledge ingestion with human review. Not built: intent confidence, speech-vocabulary boosting, hybrid pre-recorded lines. See `PROGRESS.md`.",
+ "4":"built offline against fakes: action layer (tiers, verification, confirmation tokens, idempotency, breaker, audit, undo, daily limits, data minimization), connector interfaces with fakes, Google Calendar, webhook, Twilio, SMTP and Stripe adapters. No adapter has touched a real service.",
+ "5":"built offline: availability from hours, holidays, buffers and resources; book, move, cancel, series, waitlist with backfill, classes. Needs a real calendar to verify.",
+ "6":"built offline: lookups, scripts, step-up checks, payment and form links, summaries by text and email, account changes, consent log, ten industry packs and a client generator. Packs are fictional starter data. Taking a card number by phone is deliberately not built.",
+ "7":"built offline: campaign scheduler (windows, retries, concurrency, breaker), do-not-call list, voicemail and screener handling, reminder, no-show and new-lead generators, IVR key presses with loop detection. No outbound call has been placed; dialling, answer detection and keypad presses need a live check. Legal review required first (see `COMPLIANCE.md`).",
+ "8":"built offline: outcome codes, quality tags, call records, aggregates, alerts, provider comparison, review sampling, cost estimates (prices unverified), latency benchmark, load test of this repo's own code, red-team and language sets, prompt lint, acceptance pack, tracing. Live model-graded evals and measured latency are not done.",
+ "9":"built offline: PII masking, SSRF guard, webhook signing, rate limits and spam filter, encrypted token vault, retention and erase, audit log, compliance, EU hosting and security documents. Not done: an independent penetration test, MFA, encryption at rest, a secrets manager, native-speaker review, legal review.",
+ "10":"built offline: multi-tenant profiles, draft and publish with versions, roles, SSO (generated keys only), onboarding checklist, usage metering and computed invoices (no payment collection), template cloning.",
+ "U0":"built and tested offline: sign-in (keys, SSO), roles, tenant isolation, responsive accessible page with English and Spanish. Checked in a simulated DOM, not in a real browser.",
+ "U1":"built offline: call log, detail with timeline, search, flag with notes feeding eval cases, CSV export, missed and failed view. Not built: transcript and recording playback, listen-in and takeover.",
+ "U2":"built offline: message inbox with status, assignee and text reply, alert preferences and delivery. Delivery needs a scheduler and real SMS or email connectors.",
+ "U3":"built offline: editors for the customer-editable profile sections, draft and publish with diff, version history and rollback, prompt preview, knowledge review. Not built: audio preview.",
+ "U4":"built offline: bookings view with edit and cancel, waitlist, overview, value, quality and weekly report, each with its definition.",
+ "U5":"built offline: agency console, view-as with audit, templates, plan and branding per client, white-label by domain. No custom-domain hosting or billing provider.",
+ "11":"built offline: health-check script, capacity calculator, runbooks. Carrier failover, a second region and backups are documented plans only, not built or drilled. Load test covers this repo's code only.",
  "1":"built and verified offline, except cached greeting audio, pre-recorded lines, speech-vocabulary boosting and filler beyond the caller-number lookup. Behaviour with real models is not measured. See `PROGRESS.md`.",
 }
 # (Phase 2 status is added below.)
@@ -250,7 +264,7 @@ for p in P:
     o.append(f"### Phase {n}: {name}\n")
     o.append(f"**Why here:** {why}\n")
     o.append(f"**Depends on:** {dep}\n")
-    if n in STATUS: o.append(f"**Status (2026-12-13):** {STATUS[n]}\n")
+    if n in STATUS: o.append(f"**Status (2026-12-14):** {STATUS[n]}\n")
     o.append(f"**Exit gate:** {gate}\n")
     notes=([EXTRA[n]] if n in EXTRA else [])+list(notes)
     if notes:
